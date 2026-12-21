@@ -1,0 +1,183 @@
+"""The multi-agent graph: planner -> SQL analyst -> review researcher -> answer.
+
+Each step runs only if the plan needs it. The SQL step runs before the review
+step so that a combined question can search reviews for the class the data
+part found (plan.review_class_from_sql). The answer writer sees only the query
+result and the retrieved reviews, must cite review IDs, and must say when there
+is no review evidence. The query that ran is appended to the answer by code.
+
+No step uses tool calling, so tool-call formatting problems (finding F1) do not
+arise. The reviewer agent (checking the answer against the evidence) is the
+next addition.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from analyst.agents.baseline import Step, Trace
+from analyst.agents.planner import Plan, Planner
+from analyst.agents.researcher import Research, Researcher
+from analyst.agents.sql_analyst import SqlAnalysis, SqlAnalyst
+from analyst.llm.client import ChatResult, LLMClient
+from analyst.tools.schema_index import SchemaIndex
+from analyst.tools.sql import SqlRunner
+from analyst.tracing import set_output, span
+
+ANSWER_SYSTEM = """\
+You are a retail data analyst answering a business question.
+Use only the evidence given: the query result for figures, the customer
+reviews for what customers say.
+- State figures exactly as they appear in the query result.
+- When you describe what customers say, cite the review IDs in square
+  brackets, e.g. [ELEC-0123456789ab]. Cite only IDs listed in the evidence.
+- If the question asks about reviews but no reviews are given, say there is no
+  review evidence for it. Never describe reviews you were not given.
+- If the query result is missing or empty, say the figures are not available.
+Answer in three to six sentences. Do not include SQL.
+"""
+
+
+class State(TypedDict, total=False):
+    question: str
+    plan: Plan
+    analysis: SqlAnalysis
+    research: Research
+    review_class: str | None
+    answer: str
+    llm: list[ChatResult]
+
+
+class MultiAgent:
+    name = "multi_agent (planner + SQL analyst + review researcher; no reviewer yet)"
+
+    def __init__(
+        self,
+        llm: LLMClient,
+        sql: SqlRunner | None = None,
+        schema: SchemaIndex | None = None,
+        researcher: Researcher | None = None,
+    ) -> None:
+        self.llm = llm
+        self.sql = sql or SqlRunner()
+        self.schema = schema or SchemaIndex(self.sql)
+        self.analyst = SqlAnalyst(llm, sql=self.sql, schema=self.schema)
+        self.planner = Planner(llm, self.schema.item_values)
+        self.researcher = researcher or Researcher()
+        self.graph = self._build()
+
+    # --- nodes ------------------------------------------------------------------------
+
+    def _plan(self, state: State) -> State:
+        q = state["question"]
+        linked = sorted({h.split("'")[1] for h in self.schema.link_values(q) if "i_class" in h})
+        with span("planner", "CHAIN", input_value=q) as s:
+            plan, reply = self.planner.plan(q, linked)
+            set_output(s, plan.to_dict())
+        return {"plan": plan, "llm": [*state.get("llm", []), reply]}
+
+    def _sql(self, state: State) -> State:
+        plan = state["plan"]
+        analysis = self.analyst.analyze(plan.sql_question or state["question"])
+        update: State = {"analysis": analysis, "llm": [*state["llm"], *analysis.llm_results]}
+        if plan.review_class_from_sql and analysis.final and analysis.final.rows:
+            first = str(analysis.final.rows[0][0])
+            if first in self.planner.classes:
+                update["review_class"] = first
+        return update
+
+    def _research(self, state: State) -> State:
+        plan = state["plan"]
+        cls = state.get("review_class")
+        if plan.review_class_from_sql and cls is None and "analysis" in state:
+            # The data part did not name a known class: search nothing rather than guess.
+            return {"research": Research(query=plan.review_query or "", filters=None)}
+        cat = self.planner.classes.get(cls) if cls else None
+        return {"research": self.researcher.research(plan, tpcds_class=cls, tpcds_category=cat)}
+
+    def _answer(self, state: State) -> State:
+        parts = [f"Question: {state['question']}"]
+        analysis = state.get("analysis")
+        if analysis is not None:
+            final = analysis.final
+            result = final.to_text(max_chars=2500) if final else "(no result)"
+            parts.append("Query result:\n" + result)
+        research = state.get("research")
+        if research is not None:
+            scope = research.filters.tpcds_class if research.filters else state.get("review_class")
+            header = f"Customer reviews{f' (class: {scope})' if scope else ''}:"
+            parts.append(f"{header}\n{research.passages() if research.hits else '(none found)'}")
+        reply = self.llm.chat(
+            [{"role": "system", "content": ANSWER_SYSTEM},
+             {"role": "user", "content": "\n\n".join(parts)}],
+            max_tokens=600,
+        )
+        answer = reply.content.strip()
+        if analysis is not None and analysis.final is not None:
+            answer += f"\n\n```sql\n{analysis.final.sql}\n```"
+        return {"answer": answer, "llm": [*state["llm"], reply]}
+
+    # --- wiring -----------------------------------------------------------------------
+
+    def _build(self) -> Any:
+        g = StateGraph(State)
+        g.add_node("plan", self._plan)
+        g.add_node("sql", self._sql)
+        g.add_node("research", self._research)
+        g.add_node("answer", self._answer)
+        g.add_edge(START, "plan")
+        g.add_conditional_edges(
+            "plan",
+            lambda s: "sql" if s["plan"].needs_sql else
+            ("research" if s["plan"].needs_reviews else "answer"),
+            ["sql", "research", "answer"],
+        )
+        g.add_conditional_edges(
+            "sql", lambda s: "research" if s["plan"].needs_reviews else "answer",
+            ["research", "answer"],
+        )
+        g.add_edge("research", "answer")
+        g.add_edge("answer", END)
+        return g.compile()
+
+    # --- entry point ------------------------------------------------------------------
+
+    def run(self, question: str) -> Trace:
+        with span("multi_agent", "AGENT", input_value=question) as s:
+            started = time.monotonic()
+            state: State = self.graph.invoke({"question": question, "llm": []})
+            trace = self._to_trace(question, state)
+            trace.wall_seconds = time.monotonic() - started
+            s.set_attribute("agent.plan", str(state["plan"].to_dict()))
+            set_output(s, trace.answer)
+        return trace
+
+    @staticmethod
+    def _to_trace(question: str, state: State) -> Trace:
+        trace = Trace(question=question, answer=state.get("answer", ""), stop_reason="answer")
+        plan = state["plan"]
+        trace.steps.append(Step("plan", {}, str(plan.to_dict()), not plan.fallback, False))
+        if analysis := state.get("analysis"):
+            for res in analysis.attempts:
+                trace.sql_runs.append(res)
+                output = res.to_text()[:2000]
+                trace.steps.append(Step("run_sql", {"sql": res.sql}, output, res.ok, False))
+                trace.tool_seconds += res.seconds
+        if (research := state.get("research")) is not None:
+            ids = [h.review_id for h in research.hits]
+            trace.retrieved_ids = ids
+            trace.tool_seconds += research.seconds
+            searched = research.filters is not None
+            output = " ".join(ids) if searched else "skipped: no known class to search for"
+            args = {"query": research.query}
+            trace.steps.append(Step("search_reviews", args, output, True, False))
+        for r in state.get("llm", []):
+            trace.llm_calls += 1
+            trace.cached_calls += r.cached
+            trace.input_tokens += r.usage.input_tokens
+            trace.output_tokens += r.usage.output_tokens
+            trace.llm_seconds += r.latency_s
+        return trace

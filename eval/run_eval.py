@@ -28,6 +28,7 @@ import typer
 from rich.console import Console
 
 from analyst.agents.baseline import BaselineAgent
+from analyst.agents.graph import MultiAgent
 from analyst.agents.sql_analyst import SqlAnalystAgent
 from analyst.config import settings
 from analyst.llm.client import LLMClient, QuotaExhausted
@@ -37,10 +38,11 @@ from eval.scoring import score, summarize
 HERE = Path(__file__).parent
 QUESTIONS = HERE / "questions.jsonl"
 console = Console()
-AGENTS = {"baseline": BaselineAgent, "sql_analyst": SqlAnalystAgent}
+AGENTS = {"baseline": BaselineAgent, "sql_analyst": SqlAnalystAgent, "multi_agent": MultiAgent}
 DESCRIPTIONS = {
     "baseline": "baseline (single agent, no reviewer)",
     "sql_analyst": "sql_analyst (schema retrieval + error retries, warehouse only)",
+    "multi_agent": "multi_agent (planner + SQL analyst + review researcher, no reviewer)",
 }
 app = typer.Typer(add_completion=False, help=__doc__)
 
@@ -112,7 +114,8 @@ def main(
     group: str = typer.Option("", help="warehouse, reviews or both."),
     tag: str = typer.Option("", help="Optional label added to the run id."),
     agent_name: str = typer.Option(
-        "baseline", "--agent", help="baseline or sql_analyst (warehouse questions only)."
+        "baseline", "--agent",
+        help="baseline, sql_analyst (warehouse questions only) or multi_agent.",
     ),
 ) -> None:
     if agent_name not in AGENTS:

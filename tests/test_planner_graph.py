@@ -1,0 +1,161 @@
+"""Planner parsing and checks, and the graph's routing, with a scripted model."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pytest
+
+from analyst.agents.graph import MultiAgent
+from analyst.agents.planner import Plan, Planner, fallback_plan, parse_plan_json
+from analyst.agents.researcher import Research
+from analyst.llm.client import ChatResult, Usage
+from analyst.retrieval.search import Filters, Hit
+from analyst.tools.schema_index import SchemaContext
+from analyst.tools.sql import SqlRunner
+
+ITEM_VALUES = [("Electronics", "audio"), ("Electronics", "musical"), ("Home", "bedding")]
+
+
+def _turn(content: str) -> ChatResult:
+    return ChatResult(content, [], "stop", Usage(30, 10), "scripted", 0.2)
+
+
+class ScriptedLLM:
+    def __init__(self, replies: list[str]) -> None:
+        self.replies = replies
+        self.seen: list[list[dict[str, Any]]] = []
+
+    def chat(self, messages: list[dict[str, Any]], **_: Any) -> ChatResult:
+        self.seen.append(list(messages))
+        return _turn(self.replies[len(self.seen) - 1])
+
+
+def _plan_json(**kw: Any) -> str:
+    base = {"needs_sql": False, "sql_question": None, "needs_reviews": False,
+            "review_query": None, "tpcds_category": None, "tpcds_class": None,
+            "min_rating": None, "max_rating": None, "review_class_from_sql": False}
+    return "```json\n" + json.dumps({**base, **kw}) + "\n```"
+
+
+# --- planner ---------------------------------------------------------------------------
+
+
+def test_parse_plan_json_tolerates_fences_and_comments() -> None:
+    text = 'Plan:\n```json\n{"needs_sql": true, // figures\n "needs_reviews": false}\n```'
+    assert parse_plan_json(text) == {"needs_sql": True, "needs_reviews": False}
+    assert parse_plan_json("no json here") is None
+
+
+def test_invalid_class_is_dropped_and_named_class_fills_in() -> None:
+    llm = ScriptedLLM([_plan_json(needs_reviews=True, review_query="soft", tpcds_class="pillows")])
+    plan, _ = Planner(llm, ITEM_VALUES).plan("What do customers say about bedding?", ["bedding"])  # type: ignore[arg-type]
+    assert plan.tpcds_class == "bedding" and plan.tpcds_category == "Home"
+
+
+def test_class_from_sql_clears_the_class_filter() -> None:
+    llm = ScriptedLLM([_plan_json(needs_sql=True, needs_reviews=True, tpcds_class="audio",
+                                  review_class_from_sql=True)])
+    plan, _ = Planner(llm, ITEM_VALUES).plan("Which class ... and what do customers say?", [])  # type: ignore[arg-type]
+    assert plan.review_class_from_sql and plan.tpcds_class is None
+
+
+def test_unparseable_plan_falls_back_to_keywords() -> None:
+    llm = ScriptedLLM(["I would query the database."])
+    q = "How many audio returns in 2002, and what do customers complain about?"
+    plan, _ = Planner(llm, ITEM_VALUES).plan(q, ["audio"])  # type: ignore[arg-type]
+    assert plan.fallback and plan.needs_sql and plan.needs_reviews
+    assert plan.max_rating == 2 and plan.tpcds_class == "audio"
+
+
+def test_fallback_for_a_pure_review_question() -> None:
+    plan = fallback_plan("What do happy customers say about portable speakers?")
+    assert plan.needs_reviews and not plan.needs_sql and plan.min_rating == 4
+
+
+# --- graph routing -----------------------------------------------------------------------
+
+
+class FakeSchema:
+    item_values = ITEM_VALUES
+
+    def link_values(self, question: str) -> list[str]:
+        return [f"'{c}' is a value of item.i_class (in i_category '{k}')."
+                for k, c in ITEM_VALUES if c in question.lower()]
+
+    def retrieve(self, question: str) -> SchemaContext:
+        return SchemaContext(tables=["sales"], text="TABLE sales\n  i_class: class\n  n: returns")
+
+
+class FakeResearcher:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str | None, str | None]] = []
+
+    def research(self, plan: Plan, tpcds_class: str | None = None,
+                 tpcds_category: str | None = None) -> Research:
+        cls = tpcds_class or plan.tpcds_class
+        self.calls.append((cls, plan.review_query))
+        hits = [] if cls == "musical" else [Hit("ELEC-aaaaaaaaaaaa", 1.0, {"text": "broke",
+                                                                          "rating": 1.0})]
+        return Research(query=plan.review_query or "", filters=Filters(tpcds_class=cls), hits=hits)
+
+
+@pytest.fixture
+def sql(tmp_path: Path) -> SqlRunner:
+    db = tmp_path / "w.duckdb"
+    con = duckdb.connect(str(db))
+    con.execute(
+        "CREATE TABLE sales AS SELECT * FROM (VALUES ('musical', 58), ('audio', 45)) t(i_class, n)"
+    )
+    con.close()
+    return SqlRunner(db)
+
+
+def _agent(llm: ScriptedLLM, sql: SqlRunner) -> tuple[MultiAgent, FakeResearcher]:
+    researcher = FakeResearcher()
+    agent = MultiAgent(llm, sql=sql, schema=FakeSchema(), researcher=researcher)  # type: ignore[arg-type]
+    return agent, researcher
+
+
+def test_warehouse_question_skips_review_search(sql: SqlRunner) -> None:
+    llm = ScriptedLLM([_plan_json(needs_sql=True, sql_question="top class?"),
+                       "```sql\nSELECT i_class FROM sales ORDER BY n DESC LIMIT 1\n```",
+                       "musical had the most returns."])
+    agent, researcher = _agent(llm, sql)
+    trace = agent.run("Which class had the most returns?")
+    assert researcher.calls == [] and trace.retrieved_ids == []
+    assert trace.answer.startswith("musical") and "```sql" in trace.answer
+    assert trace.llm_calls == 3
+
+
+def test_review_question_skips_sql(sql: SqlRunner) -> None:
+    llm = ScriptedLLM([_plan_json(needs_reviews=True, review_query="battery", tpcds_class="audio"),
+                       "Customers report batteries failing [ELEC-aaaaaaaaaaaa]."])
+    agent, researcher = _agent(llm, sql)
+    trace = agent.run("What do customers say about audio battery life?")
+    assert trace.sql_runs == [] and researcher.calls == [("audio", "battery")]
+    assert trace.cited_ids == ["ELEC-aaaaaaaaaaaa"]
+    assert "ELEC-aaaaaaaaaaaa" in llm.seen[1][-1]["content"]  # the answer step saw the review
+
+
+def test_combined_question_searches_the_class_the_sql_found(sql: SqlRunner) -> None:
+    llm = ScriptedLLM([_plan_json(needs_sql=True, needs_reviews=True, review_query="complaints",
+                                  review_class_from_sql=True),
+                       "```sql\nSELECT i_class, n FROM sales ORDER BY n DESC LIMIT 1\n```",
+                       "musical had 58 returns; there is no review evidence for it."])
+    agent, researcher = _agent(llm, sql)
+    trace = agent.run("Which class had the most returns, and what do customers complain about?")
+    assert researcher.calls == [("musical", "complaints")]
+    answer_prompt = llm.seen[2][-1]["content"]
+    assert "(class: musical)" in answer_prompt and "(none found)" in answer_prompt
+    assert trace.retrieved_ids == []
+
+
+def test_plan_step_is_recorded_with_fallback_flag(sql: SqlRunner) -> None:
+    llm = ScriptedLLM(["not json", "```sql\nSELECT 1\n```", "1."])
+    agent, _ = _agent(llm, sql)
+    trace = agent.run("How many returns in 2002?")
+    assert trace.steps[0].tool == "plan" and trace.steps[0].ok is False
