@@ -114,3 +114,21 @@ a prompt example, and miscopying a real ID. The scoring's citation check flags
 both. The reviewer agent should reject any cited ID that is not in the
 retrieved set; whether to repair a near-match automatically is a separate
 question (it would hide the error rate, so any repair should be counted).
+
+## F5. Memory resolved "it" to the previous question's category, not the previous answer's class
+
+**Observed once:** 2026-12-21, conversation memory (commit 6ff0e8a),
+`qwen2.5-coder:7b` via Ollama, conversation M05.
+
+Turn 1: "Which Electronics class had the most store return records in 2002?"
+The answer correctly named `musical`. Turn 2: "How many return records did it
+have in 2001?" The rewriter produced "How many return records did the
+Electronics class have in 2001?": it took the referent from the previous
+*question* ("Electronics") instead of the previous *answer* ("musical"). The
+rest of the turn then failed.
+
+Across the 9 follow-ups in eval/conversations.jsonl, 8 rewrites matched the
+intended meaning; this was the only miss, and the only follow-up whose
+referent appears only in an answer. Not fixed yet: one example is not enough
+to tune against. Worth testing: putting the previous result's key values
+(not just the answer text) into the rewriter's context.
