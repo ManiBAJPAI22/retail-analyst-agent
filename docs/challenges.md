@@ -105,6 +105,19 @@ wrong ones (all of the join cases), and none of the 37 gold queries. The
 schema hint for return tables was also reworded: it used to say only how a
 return "links to its sale", which invited the join.
 
+Result (full run at `ee06a04`): the three join failures among the 50
+questions and the conversation follow-ups (W05, W09, M08.2) were all fixed,
+and answer accuracy rose from 81.1% to 89.2%. But the join check never
+fired: with the reworded hint the model joined sales on both keys, or not at
+all. The hint did the work; the check remains as a guard (it catches the
+demo's query) whose effect on these questions was zero.
+
+After reverting an unrelated rule that backfired (C14), the run at `24eb315`
+against the run before these changes (`c35cfb3`): SQL accuracy 81.1% to
+86.5%, answer accuracy 81.1% to 86.5% (50 questions); conversation
+follow-ups 75% to 87.5% (9 follow-ups). Changed questions: W05, W09, W24 and
+M08.2, all from failing to passing; none from passing to failing.
+
 ### C12. Tuning against the questions used to measure
 
 The glossary, and the fixes in C11 and later, were made by looking at
@@ -128,3 +141,18 @@ could be trusted:
 * latency included rate-limit waits on live runs and almost nothing on cache
   replays (now model time plus tool time, the same either way);
 * quota errors were scored as model failures (now the run stops instead).
+
+### C14. A one-sentence prompt rule missed its target and moved other queries
+
+Three failures ranked "top reasons for returns" by summed return amount
+instead of by number of return records (W18, C06, M07.2). A glossary
+sentence was added: rank by returns by counting records, sum amounts only
+when an amount is asked for. In the next run all three still summed amounts,
+and three questions that were right before (C01, C12, M05.1) changed shape:
+`SELECT i_class ... ORDER BY COUNT(*) DESC LIMIT 1`, the right class but no
+count column, which the strict scorer marks wrong. The rule was reverted
+(`24eb315`).
+
+Lesson for the 7B: a rule in the prompt is not a fix until a run shows it
+changed the targeted queries and nothing else. Every prompt change re-rolls
+every query that sees it.
