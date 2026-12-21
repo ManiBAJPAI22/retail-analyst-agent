@@ -112,3 +112,22 @@ def test_live_local_model_answers_a_warehouse_question(tmp_path: Path) -> None:
     trace = BaselineAgent(llm).run("How many rows does the store_returns table have?")
     assert trace.stop_reason == "answer", trace.to_dict()
     assert any(r.ok for r in trace.sql_runs)
+
+
+def test_quota_exhaustion_propagates_instead_of_scoring_a_failure(sql: SqlRunner) -> None:
+    from analyst.llm.client import QuotaExhausted
+
+    class Exhausted:
+        def chat(self, *a: Any, **k: Any) -> ChatResult:
+            raise QuotaExhausted("daily cap")
+
+    with pytest.raises(QuotaExhausted):
+        BaselineAgent(Exhausted(), sql=sql, search=FakeSearch()).run("q")  # type: ignore[arg-type]
+
+
+def test_latency_is_model_plus_tool_time(sql: SqlRunner) -> None:
+    llm = ScriptedLLM([_turn(calls=[ToolCall("1", "run_sql", {"sql": "SELECT 1"})]), _turn("1")])
+    trace = BaselineAgent(llm, sql=sql, search=FakeSearch()).run("q")  # type: ignore[arg-type]
+    assert trace.llm_seconds == 1.0  # two scripted turns at 0.5 s each
+    assert trace.tool_seconds > 0
+    assert trace.latency_seconds == trace.llm_seconds + trace.tool_seconds

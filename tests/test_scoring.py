@@ -102,7 +102,8 @@ def test_citations_must_come_from_retrieved_reviews() -> None:
 
 def test_summary_rates_skip_questions_where_metric_does_not_apply() -> None:
     base = {"stop_reason": "answer", "llm_calls": 2, "recovered_calls": 0,
-            "input_tokens": 10, "output_tokens": 5, "llm_seconds": 1.0, "wall_seconds": 2.0}
+            "input_tokens": 10, "output_tokens": 5, "llm_seconds": 1.0, "latency_seconds": 1.5,
+            "wall_seconds": 2.0}
     scores = [
         {**base, "id": "W1", "group": "warehouse", "sql_correct": True, "answer_correct": False},
         {**base, "id": "R1", "group": "reviews", "precision_at_10": 0.5},

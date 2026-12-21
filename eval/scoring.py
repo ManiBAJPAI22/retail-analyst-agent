@@ -11,6 +11,8 @@
 * **Retrieval:** precision@k (share of the top k retrieved reviews that are in
   the gold set) and recall@k (share of the gold set found in the top k).
 * **Citations:** cited IDs must be among the retrieved ones (none invented).
+* **Latency:** model time plus tool time per question. It excludes rate-limit
+  waits and is unchanged when responses are replayed from the cache.
 """
 
 from __future__ import annotations
@@ -174,6 +176,7 @@ def score(
     s["input_tokens"] = trace["input_tokens"]
     s["output_tokens"] = trace["output_tokens"]
     s["llm_seconds"] = trace["llm_seconds"]
+    s["latency_seconds"] = trace["latency_seconds"]
     s["wall_seconds"] = trace["wall_seconds"]
     return s
 
@@ -195,7 +198,7 @@ def summarize(scores: list[dict[str, Any]]) -> dict[str, Any]:
     groups = Counter(r["group"] for r in scores)
     for name in [*sorted(groups), "all"]:
         rows = scores if name == "all" else [r for r in scores if r["group"] == name]
-        wall = [r["wall_seconds"] for r in rows]
+        latency = [r["latency_seconds"] for r in rows]
         out[name] = {
             "questions": len(rows),
             "sql_exec_accuracy": rate(rows, "sql_correct"),
@@ -210,7 +213,7 @@ def summarize(scores: list[dict[str, Any]]) -> dict[str, Any]:
             "recovered_calls": sum(r["recovered_calls"] for r in rows),
             "input_tokens": sum(r["input_tokens"] for r in rows),
             "output_tokens": sum(r["output_tokens"] for r in rows),
-            "p50_seconds": pct(wall, 0.5),
-            "p95_seconds": pct(wall, 0.95),
+            "p50_seconds": pct(latency, 0.5),
+            "p95_seconds": pct(latency, 0.95),
         }
     return out

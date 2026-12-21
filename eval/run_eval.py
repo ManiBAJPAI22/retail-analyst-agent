@@ -29,7 +29,7 @@ from rich.console import Console
 
 from analyst.agents.baseline import BaselineAgent
 from analyst.config import settings
-from analyst.llm.client import LLMClient
+from analyst.llm.client import LLMClient, QuotaExhausted
 from eval.scoring import score, summarize
 
 HERE = Path(__file__).parent
@@ -89,7 +89,7 @@ def render_markdown(meta: dict[str, Any], summary: dict[str, Any]) -> str:
         "",
         "Definitions are in `eval/scoring.py`. Review gold sets come from keyword rules",
         "(`eval/build_questions.py`), so retrieval scores against them are a lower bound.",
-        "Latency is wall time per question on the machine that ran it.",
+        "Latency is model time plus tool time per question (rate-limit waits excluded).",
     ]
     return "\n".join(lines) + "\n"
 
@@ -115,12 +115,23 @@ def main(
     runs_dir.mkdir(parents=True, exist_ok=True)
     (HERE / "results").mkdir(exist_ok=True)
 
+    commit = _git_commit()  # at start: the code this run actually executes
+    if commit.endswith("-dirty"):
+        console.print("[yellow]Uncommitted changes: results will be marked -dirty.[/yellow]")
     agent = BaselineAgent(llm)
     scores: list[dict[str, Any]] = []
     started = time.monotonic()
     with (runs_dir / "traces.jsonl").open("w") as traces:
         for i, q in enumerate(questions, 1):
-            trace = agent.run(q["question"])
+            try:
+                trace = agent.run(q["question"])
+            except QuotaExhausted as e:
+                console.print(
+                    f"[yellow]Stopped at {q['id']} ({i - 1} of {len(questions)} done): {e}.\n"
+                    "No results written. Rerun the same command later: answered questions "
+                    "replay from the cache at no cost and the run continues.[/yellow]"
+                )
+                raise SystemExit(3) from e
             last = trace.last_ok_sql
             last_ok = {"columns": last.columns, "rows": last.rows} if last else None
             s = score(q, trace.to_dict(), last_ok)
@@ -135,7 +146,8 @@ def main(
             p10 = s.get("precision_at_10")
             console.print(
                 f"[{i:>2}/{len(questions)}] {q['id']} {trace.stop_reason:<9} {marks}"
-                f"{f' P@10={p10:.2f}' if p10 is not None else ''} ({trace.wall_seconds:.0f}s)"
+                f"{f' P@10={p10:.2f}' if p10 is not None else ''} ({trace.latency_seconds:.0f}s"
+                f"{', cached' if trace.cached_calls == trace.llm_calls else ''})"
             )
 
     meta = {
@@ -143,7 +155,7 @@ def main(
         "agent": "baseline (single agent, no reviewer)",
         "provider": settings.llm_provider,
         "model": llm.model,
-        "commit": _git_commit(),
+        "commit": commit,
         "questions": len(questions),
         "questions_sha256": hashlib.sha256(QUESTIONS.read_bytes()).hexdigest(),
         "subset": ids or group or "all",

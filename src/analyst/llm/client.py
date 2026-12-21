@@ -73,6 +73,14 @@ class ChatResult:
         return msg
 
 
+class QuotaExhausted(RuntimeError):
+    """The provider kept refusing with 429 after retries (e.g. a free tier's daily cap).
+
+    Not a model failure: evaluation stops without scoring the question, and a
+    later rerun resumes from the cache.
+    """
+
+
 class ChatBackend(Protocol):
     """The slice of the OpenAI SDK the client uses (so tests can substitute a fake)."""
 
@@ -179,8 +187,10 @@ class LLMClient:
     cache: DiskCache | None = None
     limiter: RateLimiter = field(default_factory=lambda: RateLimiter(0))
     backend: ChatBackend | None = None
-    max_retries: int = 5
+    max_retries: int = 8  # per-minute token caps clear within seconds; give them room
+    max_wait_s: float = 90.0  # a longer advised wait means a daily cap: stop, resume later
     timeout_s: float = 300.0
+    sleep: Any = time.sleep  # replaceable in tests
 
     @classmethod
     def from_settings(cls) -> LLMClient:
@@ -200,7 +210,7 @@ class LLMClient:
             sdk = OpenAI(
                 base_url=self.base_url,
                 api_key=self.api_key,
-                max_retries=self.max_retries,  # retries 429 / 5xx with backoff
+                max_retries=0,  # retried in _create_with_retries, outside the latency timer
                 timeout=self.timeout_s,
             )
             self.backend = cast(ChatBackend, sdk.chat.completions)
@@ -225,14 +235,40 @@ class LLMClient:
         if self.cache and (hit := self.cache.get(key)):
             return self._from_dict(hit, cached=True)
 
-        self.limiter.wait()
-        started = time.monotonic()
-        response = self._backend().create(**request)
-        latency = time.monotonic() - started
+        response, latency = self._create_with_retries(request)
         result = self._parse(response, tools, latency)
         if self.cache:
             self.cache.put(key, self._to_dict(result))
         return result
+
+    def _create_with_retries(self, request: dict[str, Any]) -> tuple[Any, float]:
+        """Call the backend, retrying rate limits and transient errors.
+
+        Retries are done here rather than in the SDK so that latency covers only the
+        attempt that succeeded: time spent waiting out a rate limit is not model time.
+        A 429 whose wait would exceed `max_wait_s` (a daily cap rather than a
+        per-minute one) raises QuotaExhausted at once.
+        """
+        for attempt in range(self.max_retries + 1):
+            self.limiter.wait()
+            started = time.monotonic()
+            try:
+                return self._backend().create(**request), time.monotonic() - started
+            except Exception as e:
+                status = getattr(e, "status_code", None)
+                transient = status == 429 or (status is not None and status >= 500) or (
+                    status is None and type(e).__name__ in ("APIConnectionError", "APITimeoutError")
+                )
+                if not transient:
+                    raise
+                wait = _retry_after(e) or min(60.0, 2.0**attempt)
+                if status == 429 and (wait > self.max_wait_s or attempt == self.max_retries):
+                    msg = f"{self.model}: rate limited, retry after {wait:.0f}s"
+                    raise QuotaExhausted(msg) from e
+                if attempt == self.max_retries:
+                    raise
+                self.sleep(wait)
+        raise AssertionError("unreachable")
 
     def _parse(self, response: Any, tools: list[Tool] | None, latency: float) -> ChatResult:
         choice = response.choices[0]
@@ -274,6 +310,17 @@ class LLMClient:
             latency_s=d["latency_s"],
             cached=cached,
         )
+
+
+def _retry_after(e: Exception) -> float | None:
+    """Seconds the server asked us to wait, from the Retry-After header if present."""
+    response = getattr(e, "response", None)
+    headers = getattr(response, "headers", None) or {}
+    try:
+        value = headers.get("retry-after")
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _loads_args(raw: str | dict[str, Any] | None) -> dict[str, Any]:

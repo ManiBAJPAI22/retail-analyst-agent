@@ -140,3 +140,59 @@ def test_rate_limiter_spaces_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     # sleep is stubbed, so the clock stands still: calls get slots at 0s, 1s and 2s.
     assert [round(s) for s in sleeps] == [1, 2]
     RateLimiter(0).wait()  # no cap: returns immediately
+
+
+# --- retries and quota ----------------------------------------------------------------
+
+
+class Http429(Exception):
+    def __init__(self, retry_after: str | None) -> None:
+        super().__init__("429 Too Many Requests")
+        self.status_code = 429
+        self.response = NS(headers={"retry-after": retry_after} if retry_after else {})
+
+
+class FlakyBackend(FakeBackend):
+    """Raises the given errors first, then replies normally."""
+
+    def __init__(self, errors: list[Exception], reply: Any) -> None:
+        super().__init__([reply])
+        self.errors = errors
+        self.attempts = 0
+
+    def create(self, **kwargs: Any) -> Any:
+        self.attempts += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return super().create(**kwargs)
+
+
+def test_short_rate_limit_is_waited_out_and_not_counted_as_latency(tmp_path: Path) -> None:
+    from analyst.llm.client import QuotaExhausted  # noqa: F401  (imported for clarity)
+
+    waits: list[float] = []
+    backend = FlakyBackend([Http429("3"), Http429("2")], _reply(content="ok"))
+    client = LLMClient("http://x", "k", "m", backend=backend, sleep=waits.append)
+    r = client.chat([{"role": "user", "content": "q"}])
+    assert r.content == "ok" and backend.attempts == 3
+    assert waits == [3.0, 2.0]  # honoured Retry-After
+    assert r.latency_s < 1.0  # the waits are not model time
+
+
+def test_long_rate_limit_means_quota_exhausted(tmp_path: Path) -> None:
+    from analyst.llm.client import QuotaExhausted
+
+    backend = FlakyBackend([Http429("3600")], _reply(content="never"))
+    client = LLMClient("http://x", "k", "m", backend=backend, sleep=lambda s: None)
+    with pytest.raises(QuotaExhausted):
+        client.chat([{"role": "user", "content": "q"}])
+    assert backend.attempts == 1  # no point retrying a daily cap
+
+
+def test_non_transient_errors_are_not_retried() -> None:
+    err = ValueError("bad request")
+    backend = FlakyBackend([err], _reply(content="never"))
+    client = LLMClient("http://x", "k", "m", backend=backend, sleep=lambda s: None)
+    with pytest.raises(ValueError):
+        client.chat([{"role": "user", "content": "q"}])
+    assert backend.attempts == 1

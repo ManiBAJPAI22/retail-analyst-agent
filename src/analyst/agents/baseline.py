@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from analyst.llm.client import ChatResult, LLMClient, Message, Tool, ToolCall
+from analyst.llm.client import ChatResult, LLMClient, Message, QuotaExhausted, Tool, ToolCall
 from analyst.tools.search import ReviewSearchTool
 from analyst.tools.sql import SqlResult, SqlRunner
 
@@ -119,7 +119,13 @@ class Trace:
     input_tokens: int = 0
     output_tokens: int = 0
     llm_seconds: float = 0.0  # sum of original call latencies, cache or not
-    wall_seconds: float = 0.0
+    tool_seconds: float = 0.0  # time spent running SQL and search
+    wall_seconds: float = 0.0  # includes rate-limit waits; near zero on cache replays
+
+    @property
+    def latency_seconds(self) -> float:
+        """Model time plus tool time: stable across cache replays, excludes rate-limit waits."""
+        return self.llm_seconds + self.tool_seconds
 
     @property
     def cited_ids(self) -> list[str]:
@@ -146,6 +152,8 @@ class Trace:
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
             "llm_seconds": round(self.llm_seconds, 3),
+            "tool_seconds": round(self.tool_seconds, 3),
+            "latency_seconds": round(self.latency_seconds, 3),
             "wall_seconds": round(self.wall_seconds, 3),
         }
 
@@ -197,6 +205,8 @@ class BaselineAgent:
                     )
             else:
                 trace.stop_reason = "max_steps"
+        except QuotaExhausted:
+            raise  # a provider limit, not a model failure: let the eval runner stop cleanly
         except Exception as e:  # recorded, so one bad question doesn't stop an eval run
             trace.stop_reason = "error"
             trace.answer = f"{type(e).__name__}: {e}"
@@ -213,6 +223,13 @@ class BaselineAgent:
         trace.llm_seconds += result.latency_s
 
     def _execute(self, call: ToolCall, trace: Trace) -> str:
+        started = time.monotonic()
+        try:
+            return self._dispatch(call, trace)
+        finally:
+            trace.tool_seconds += time.monotonic() - started
+
+    def _dispatch(self, call: ToolCall, trace: Trace) -> str:
         args = call.arguments
         if "_unparsed" in args:
             output, ok = f"ERROR: could not parse tool arguments: {args['_unparsed']}", False
