@@ -24,12 +24,18 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # LLM provider: empty string means "no LLM configured".
-    llm_provider: Literal["", "anthropic", "openai"] = ""
-    anthropic_api_key: str = ""
-    openai_api_key: str = ""
-    anthropic_model: str = "claude-haiku-4-5"
-    openai_model: str = "gpt-4o-mini"
+    # LLM provider: empty string means "no LLM configured". Both providers are open-weight
+    # models reached through the OpenAI-compatible chat API.
+    llm_provider: Literal["", "ollama", "groq"] = ""
+    # Local: Ollama on this machine (no key, no cost).
+    ollama_base_url: str = "http://127.0.0.1:11434/v1"
+    ollama_model: str = "qwen2.5-coder:7b"
+    # Hosted: Groq free tier.
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+    # Client-side cap on uncached requests per minute (0 = no cap). Free tiers are tight.
+    llm_requests_per_minute: int = 0
 
     # Retrieval / storage.
     embed_model: str = "BAAI/bge-small-en-v1.5"
@@ -57,11 +63,21 @@ class Settings(BaseSettings):
 
     @property
     def has_llm(self) -> bool:
-        if self.llm_provider == "anthropic":
-            return bool(self.anthropic_api_key)
-        if self.llm_provider == "openai":
-            return bool(self.openai_api_key)
+        if self.llm_provider == "ollama":
+            return True
+        if self.llm_provider == "groq":
+            return bool(self.groq_api_key)
         return False
+
+    def llm_endpoint(self) -> tuple[str, str, str]:
+        """(base_url, api_key, model) for the configured provider."""
+        if self.llm_provider == "ollama":
+            return self.ollama_base_url, "ollama", self.ollama_model
+        if self.llm_provider == "groq":
+            if not self.groq_api_key:
+                raise RuntimeError("LLM_PROVIDER=groq needs GROQ_API_KEY in .env")
+            return self.groq_base_url, self.groq_api_key, self.groq_model
+        raise RuntimeError("No LLM configured: set LLM_PROVIDER=ollama or groq in .env")
 
 
 settings = Settings()

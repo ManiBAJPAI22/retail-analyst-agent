@@ -1,0 +1,142 @@
+"""LLM client: tool-call recovery (finding F1), caching, parsing. No network."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace as NS
+from typing import Any
+
+import pytest
+
+from analyst.llm.client import DiskCache, LLMClient, RateLimiter, recover_tool_calls
+
+NAMES = {"run_sql", "search_reviews"}
+TOOLS = [{"type": "function", "function": {"name": n, "parameters": {}}} for n in NAMES]
+
+
+# --- recovery of tool calls written as text (docs/findings.md, F1) -------------------
+
+
+def test_recovers_the_exact_f1_output() -> None:
+    text = '{"name": "run_sql", "arguments": {"sql": "SELECT COUNT(*) FROM store_returns"}}'
+    [call] = recover_tool_calls(text, NAMES)
+    assert call.name == "run_sql" and call.recovered
+    assert call.arguments == {"sql": "SELECT COUNT(*) FROM store_returns"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '```json\n{"name": "run_sql", "arguments": {"sql": "SELECT 1"}}\n```',
+        '{"name": "run_sql", "parameters": {"sql": "SELECT 1"}}',
+        '{"name": "run_sql", "arguments": "{\\"sql\\": \\"SELECT 1\\"}"}',
+    ],
+)
+def test_recovers_common_variants(text: str) -> None:
+    [call] = recover_tool_calls(text, NAMES)
+    assert call.arguments == {"sql": "SELECT 1"}
+
+
+def test_recovers_several_calls_one_per_line() -> None:
+    text = (
+        '{"name": "run_sql", "arguments": {"sql": "SELECT 1"}}\n'
+        '{"name": "search_reviews", "arguments": {"query": "battery"}}'
+    )
+    calls = recover_tool_calls(text, NAMES)
+    assert [c.name for c in calls] == ["run_sql", "search_reviews"]
+    assert len({c.id for c in calls}) == 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Returns rose 12% in Q3.",  # prose answer
+        '{"total_returns": 28704}',  # JSON answer, not a call
+        '{"name": "drop_tables", "arguments": {}}',  # tool that was not offered
+        '{"name": "run_sql", "arguments": {"sql": "SELECT 1"}}\nThe answer is 1.',  # mixed
+        "",
+    ],
+)
+def test_does_not_mistake_answers_for_calls(text: str) -> None:
+    assert recover_tool_calls(text, NAMES) == []
+
+
+# --- client behaviour with a fake backend ---------------------------------------------
+
+
+class FakeBackend:
+    def __init__(self, replies: list[Any]) -> None:
+        self.replies = replies
+        self.requests: list[dict[str, Any]] = []
+
+    def create(self, **kwargs: Any) -> Any:
+        self.requests.append(kwargs)
+        return self.replies[len(self.requests) - 1]
+
+
+def _reply(content: str = "", tool_calls: list[Any] | None = None) -> Any:
+    msg = NS(content=content, tool_calls=tool_calls)
+    return NS(
+        choices=[NS(message=msg, finish_reason="stop")],
+        usage=NS(prompt_tokens=100, completion_tokens=20),
+        model="fake",
+    )
+
+
+def _client(tmp_path: Path, replies: list[Any]) -> tuple[LLMClient, FakeBackend]:
+    backend = FakeBackend(replies)
+    client = LLMClient("http://x", "k", "fake", cache=DiskCache(tmp_path), backend=backend)
+    return client, backend
+
+
+def test_structured_tool_calls_are_parsed(tmp_path: Path) -> None:
+    tc = NS(id="c1", function=NS(name="run_sql", arguments=json.dumps({"sql": "SELECT 1"})))
+    client, _ = _client(tmp_path, [_reply(tool_calls=[tc])])
+    r = client.chat([{"role": "user", "content": "q"}], tools=TOOLS)
+    assert r.tool_calls[0].arguments == {"sql": "SELECT 1"}
+    assert not r.tool_calls[0].recovered
+    assert r.usage.input_tokens == 100
+
+
+def test_text_call_is_recovered_and_history_message_carries_it(tmp_path: Path) -> None:
+    text = '{"name": "run_sql", "arguments": {"sql": "SELECT 1"}}'
+    client, _ = _client(tmp_path, [_reply(content=text)])
+    r = client.chat([{"role": "user", "content": "q"}], tools=TOOLS)
+    assert r.tool_calls[0].recovered
+    msg = r.assistant_message()
+    assert msg["content"] == "" and msg["tool_calls"][0]["function"]["name"] == "run_sql"
+
+
+def test_no_recovery_when_no_tools_were_offered(tmp_path: Path) -> None:
+    text = '{"name": "run_sql", "arguments": {"sql": "SELECT 1"}}'
+    client, _ = _client(tmp_path, [_reply(content=text)])
+    assert client.chat([{"role": "user", "content": "q"}]).tool_calls == []
+
+
+def test_second_identical_request_is_served_from_cache(tmp_path: Path) -> None:
+    client, backend = _client(tmp_path, [_reply(content="hello")])
+    msgs = [{"role": "user", "content": "q"}]
+    first = client.chat(msgs, tools=TOOLS)
+    second = client.chat(msgs, tools=TOOLS)
+    assert len(backend.requests) == 1
+    assert not first.cached and second.cached
+    assert second.content == "hello" and second.latency_s == first.latency_s
+
+
+def test_cache_key_changes_with_any_input(tmp_path: Path) -> None:
+    client, backend = _client(tmp_path, [_reply(content="a"), _reply(content="b")])
+    client.chat([{"role": "user", "content": "q1"}])
+    client.chat([{"role": "user", "content": "q2"}])
+    assert len(backend.requests) == 2
+
+
+def test_rate_limiter_spaces_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("analyst.llm.client.time.sleep", sleeps.append)
+    limiter = RateLimiter(per_minute=60)  # one per second
+    for _ in range(3):
+        limiter.wait()
+    # sleep is stubbed, so the clock stands still: calls get slots at 0s, 1s and 2s.
+    assert [round(s) for s in sleeps] == [1, 2]
+    RateLimiter(0).wait()  # no cap: returns immediately
