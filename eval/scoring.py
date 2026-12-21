@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from decimal import Decimal
 from typing import Any
 
 REL_TOL = 1e-6  # floating-point noise in sums only; counts must match exactly
@@ -30,7 +31,7 @@ ABS_TOL = 0.01
 def _num(v: Any) -> float | None:
     if isinstance(v, bool):
         return None
-    if isinstance(v, int | float):
+    if isinstance(v, int | float | Decimal):  # DuckDB returns sums of decimals as Decimal
         return float(v)
     if isinstance(v, str):
         try:

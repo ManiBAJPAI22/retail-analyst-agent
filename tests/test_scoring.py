@@ -153,3 +153,12 @@ def test_questions_with_ties_inside_the_top_n_do_not_enforce_order() -> None:
     tied = [q for q in qs if q.get("ties_within_top")]
     assert tied, "expected W17 and C06 to have ties inside their top 3"
     assert all(not q["ordered"] for q in tied)
+
+
+def test_decimal_results_compare_as_numbers() -> None:
+    # DuckDB returns SUM over DECIMAL columns as Decimal; 144685.70 must equal 144685.7.
+    from decimal import Decimal
+
+    gold = [["AAAAAAAAOODAAAAA", 144685.7]]
+    agent = [["AAAAAAAAOODAAAAA", Decimal("144685.70")]]
+    assert result_matches(["i_item_id", "revenue"], gold, agent, ordered=True)
