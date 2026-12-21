@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 from analyst.config import settings
+from analyst.tracing import set_output, span
 
 Message = dict[str, Any]
 Tool = dict[str, Any]
@@ -232,13 +233,23 @@ class LLMClient:
         if tools:
             request["tools"] = tools
         key = DiskCache.key({"base_url": self.base_url, **request})
-        if self.cache and (hit := self.cache.get(key)):
-            return self._from_dict(hit, cached=True)
-
-        response, latency = self._create_with_retries(request)
-        result = self._parse(response, tools, latency)
-        if self.cache:
-            self.cache.put(key, self._to_dict(result))
+        with span(
+            "llm.chat", "LLM", input_value=messages, **{"llm.model_name": self.model}
+        ) as s:
+            if self.cache and (hit := self.cache.get(key)):
+                result = self._from_dict(hit, cached=True)
+            else:
+                response, latency = self._create_with_retries(request)
+                result = self._parse(response, tools, latency)
+                if self.cache:
+                    self.cache.put(key, self._to_dict(result))
+            s.set_attribute("llm.cached", result.cached)
+            s.set_attribute("llm.latency_s", result.latency_s)
+            s.set_attribute("llm.token_count.prompt", result.usage.input_tokens)
+            s.set_attribute("llm.token_count.completion", result.usage.output_tokens)
+            s.set_attribute("llm.tool_calls_recovered", sum(t.recovered for t in result.tool_calls))
+            calls = [asdict(t) for t in result.tool_calls]
+            set_output(s, {"content": result.content, "tool_calls": calls})
         return result
 
     def _create_with_retries(self, request: dict[str, Any]) -> tuple[Any, float]:

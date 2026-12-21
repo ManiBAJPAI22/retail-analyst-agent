@@ -47,6 +47,9 @@ class Settings(BaseSettings):
 
     llm_cache_dir: Path = Field(default=ROOT / ".cache" / "llm")
 
+    # Tracing: send spans to a Phoenix UI at this address (empty = tracing off).
+    phoenix_collector_endpoint: str = ""
+
     def resolved_warehouse_path(self) -> Path:
         p = Path(self.warehouse_path)
         return p if p.is_absolute() else ROOT / p

@@ -17,6 +17,7 @@ from typing import Any
 from analyst.llm.client import ChatResult, LLMClient, Message, QuotaExhausted, Tool, ToolCall
 from analyst.tools.search import ReviewSearchTool
 from analyst.tools.sql import SqlResult, SqlRunner
+from analyst.tracing import set_output, span
 
 MAX_STEPS = 8
 CITATION = re.compile(r"\b(?:ELEC|HOME)-[0-9a-f]{12}\b")
@@ -183,6 +184,15 @@ class BaselineAgent:
         return SYSTEM_PROMPT.format(tables=", ".join(tables))
 
     def run(self, question: str) -> Trace:
+        with span("baseline_agent", "AGENT", input_value=question) as s:
+            trace = self._run(question)
+            s.set_attribute("agent.stop_reason", trace.stop_reason)
+            s.set_attribute("agent.llm_calls", trace.llm_calls)
+            s.set_attribute("agent.recovered_calls", trace.recovered_calls)
+            set_output(s, trace.answer, ok=trace.stop_reason == "answer")
+        return trace
+
+    def _run(self, question: str) -> Trace:
         trace = Trace(question=question)
         started = time.monotonic()
         messages: list[Message] = [
@@ -224,10 +234,16 @@ class BaselineAgent:
 
     def _execute(self, call: ToolCall, trace: Trace) -> str:
         started = time.monotonic()
-        try:
-            return self._dispatch(call, trace)
-        finally:
-            trace.tool_seconds += time.monotonic() - started
+        with span(
+            f"tool.{call.name}", "TOOL", input_value=call.arguments,
+            **{"tool.name": call.name, "tool.recovered_from_text": call.recovered},
+        ) as s:
+            try:
+                output = self._dispatch(call, trace)
+            finally:
+                trace.tool_seconds += time.monotonic() - started
+            set_output(s, output, ok=trace.steps[-1].ok if trace.steps else True)
+        return output
 
     def _dispatch(self, call: ToolCall, trace: Trace) -> str:
         args = call.arguments

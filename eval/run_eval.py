@@ -30,6 +30,7 @@ from rich.console import Console
 from analyst.agents.baseline import BaselineAgent
 from analyst.config import settings
 from analyst.llm.client import LLMClient, QuotaExhausted
+from analyst.tracing import setup_tracing, span
 from eval.scoring import score, summarize
 
 HERE = Path(__file__).parent
@@ -118,13 +119,24 @@ def main(
     commit = _git_commit()  # at start: the code this run actually executes
     if commit.endswith("-dirty"):
         console.print("[yellow]Uncommitted changes: results will be marked -dirty.[/yellow]")
+    if setup_tracing(project=f"baseline-{settings.llm_provider}"):
+        console.print(f"Tracing to Phoenix: {settings.phoenix_collector_endpoint}")
     agent = BaselineAgent(llm)
     scores: list[dict[str, Any]] = []
     started = time.monotonic()
     with (runs_dir / "traces.jsonl").open("w") as traces:
         for i, q in enumerate(questions, 1):
             try:
-                trace = agent.run(q["question"])
+                with span(f"eval {q['id']}", "CHAIN", input_value=q["question"],
+                          **{"eval.question_id": q["id"], "eval.group": q["group"],
+                             "eval.run_id": run_id}) as qspan:
+                    trace = agent.run(q["question"])
+                    last = trace.last_ok_sql
+                    last_ok = {"columns": last.columns, "rows": last.rows} if last else None
+                    s = score(q, trace.to_dict(), last_ok)
+                    for k in ("sql_correct", "answer_correct", "precision_at_10", "cited_any"):
+                        if s.get(k) is not None:
+                            qspan.set_attribute(f"eval.{k}", s[k])
             except QuotaExhausted as e:
                 console.print(
                     f"[yellow]Stopped at {q['id']} ({i - 1} of {len(questions)} done): {e}.\n"
@@ -132,9 +144,6 @@ def main(
                     "replay from the cache at no cost and the run continues.[/yellow]"
                 )
                 raise SystemExit(3) from e
-            last = trace.last_ok_sql
-            last_ok = {"columns": last.columns, "rows": last.rows} if last else None
-            s = score(q, trace.to_dict(), last_ok)
             scores.append(s)
             traces.write(json.dumps({"id": q["id"], "trace": trace.to_dict(), "score": s},
                                     default=str) + "\n")

@@ -33,3 +33,6 @@ data/qdrant_local/
 
 # Eval traces (contain review text); summaries in eval/results/ are committed
 eval/runs/
+
+# Local trace store for the Phoenix UI
+.phoenix/
