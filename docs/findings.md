@@ -77,3 +77,23 @@ result, quotes from a retrieved review.
 **To measure:** on the evaluation set, the share of warehouse and combined
 questions answered with no successful SQL, and the share of review claims with
 no citation, for each model and for the baseline versus the full system.
+
+## F3. With no reviews to cite, the 7B cited the example ID from its prompt
+
+**Observed once:** 2026-12-21, multi-agent graph (smoke run, commit 571bd9b),
+`qwen2.5-coder:7b` via Ollama, question C01.
+
+C01's data part finds the class `musical`, which has no reviews, so the
+researcher correctly returned nothing and the answer prompt said "(none found)".
+The answer still cited `[ELEC-0123456789ab]`: the format example written in the
+answer prompt ("cite the review IDs in square brackets, e.g. [ELEC-0123456789ab]").
+The model copied the example as if it were evidence, alongside a made-up
+complaint. The same answer also gave a wrong return count (14; the gold is 58).
+
+The citation check in scoring flags it (the ID was never retrieved). The prompt
+no longer contains a realistic example ID. The baseline's tool description has
+the same example, but no baseline run ever cited it (checked across all runs),
+so the baseline prompt is left unchanged to keep its measured results valid.
+
+**Why it matters:** an answer can look well-cited when there is no evidence at
+all. This is the reviewer agent's job: reject citations not in the evidence.

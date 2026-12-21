@@ -105,7 +105,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "gold_sql": f"SELECT round(sum(sr_net_loss), 2) AS net_loss FROM {SR} "
                  "WHERE d_year = 2002 AND i_category = 'Electronics'",
      "answer_keys": ["net_loss"]},
-    {"id": "W14", "group": W, "question": "How did the number of Electronics store return records change from 2001 to 2002?",
+    {"id": "W14", "group": W, "question": "How many Electronics store return records were there in 2001, and how many in 2002?",
      "gold_sql": f"SELECT d_year, count(*) AS returns FROM {SR} "
                  "WHERE d_year IN (2001, 2002) AND i_category = 'Electronics' GROUP BY 1 ORDER BY 1",
      "ordered": True, "answer_keys": ["returns"]},
