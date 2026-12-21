@@ -1,1 +1,1 @@
-"""analyst.api"""
+"""HTTP API for the demo."""

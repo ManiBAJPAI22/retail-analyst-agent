@@ -97,6 +97,22 @@ uv run python -m eval.build_questions    # compute gold answers
 uv run python -m eval.run_eval           # run the evaluation set
 ```
 
+Demo (API plus chat UI):
+
+```bash
+uv sync --extra api --extra ui
+uv run uvicorn analyst.api.app:app --host 127.0.0.1 --port 8000
+uv run streamlit run src/analyst/ui/app.py      # in a second terminal
+```
+
+The API (`POST /ask`, `DELETE /sessions/{id}`, `GET /health`) runs the full
+four-agent system with conversation memory, one conversation per session.
+Answers come back with the SQL that ran, its result, the cited reviews and the
+reviewer's verdict; the UI shows all of them. Questions are answered one at a
+time: the model client, DuckDB connection and embedded Qdrant store are shared.
+With embedded Qdrant, the API and the evaluation runner cannot run at the same
+time (one process holds the store's lock).
+
 Developer checks:
 
 ```bash

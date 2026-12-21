@@ -123,6 +123,8 @@ class Trace:
     tool_seconds: float = 0.0  # time spent running SQL and search
     wall_seconds: float = 0.0  # includes rate-limit waits; near zero on cache replays
     notes: dict[str, Any] = field(default_factory=dict)  # agent-specific facts (reviewer)
+    # Retrieved review payloads by ID, for display (the demo). Not written to run files.
+    evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def latency_seconds(self) -> float:

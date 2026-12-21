@@ -230,6 +230,7 @@ class MultiAgent:
         if (research := state.get("research")) is not None:
             ids = [h.review_id for h in research.hits]
             trace.retrieved_ids = ids
+            trace.evidence = {h.review_id: dict(h.payload) for h in research.hits}
             trace.tool_seconds += research.seconds
             searched = research.filters is not None
             output = " ".join(ids) if searched else "skipped: no known class to search for"
