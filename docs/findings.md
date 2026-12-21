@@ -97,3 +97,20 @@ so the baseline prompt is left unchanged to keep its measured results valid.
 
 **Why it matters:** an answer can look well-cited when there is no evidence at
 all. This is the reviewer agent's job: reject citations not in the evidence.
+
+## F4. The 7B miscopied a review ID, producing a citation that points nowhere
+
+**Observed once:** 2026-12-21, multi-agent graph (commit dc2f04a),
+`qwen2.5-coder:7b` via Ollama, question C04.
+
+The researcher retrieved 10 reviews, including `ELEC-40529f3eee61`. The answer
+cited `ELEC-60a29f3eee61`: the same ID with two characters changed. That ID is
+not in the corpus at all. The sentence it supports may well paraphrase the real
+review, but the citation as written cannot be checked by a reader.
+
+Together with F3 (citing an example ID when no reviews existed), this shows two
+different ways the 7B produces citations that are not in the evidence: copying
+a prompt example, and miscopying a real ID. The scoring's citation check flags
+both. The reviewer agent should reject any cited ID that is not in the
+retrieved set; whether to repair a near-match automatically is a separate
+question (it would hide the error rate, so any repair should be counted).
