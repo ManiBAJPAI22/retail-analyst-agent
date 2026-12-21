@@ -27,8 +27,9 @@ from analyst.tracing import set_output, span
 
 SQL_SYSTEM = """\
 You write DuckDB SQL for a retail warehouse (TPC-DS). Use only the tables and
-columns listed below; join through the keys shown. Answer with exactly one
-read-only query in a ```sql code block and nothing else.
+columns listed below; join through the keys shown. If the question also asks
+what customers say, ignore that part: answer only the data part. Answer with
+exactly one read-only query in a ```sql code block and nothing else.
 
 {schema}
 """
@@ -108,6 +109,8 @@ class SqlAnalyst:
                 "The query returned no rows. Check the filters: text values are "
                 "case-sensitive and must match the values given above."
             )
+            if any(a.sql.strip() == sql.strip() for a in analysis.attempts[:-1]):
+                feedback += " You returned the same query as before; write a different one."
             messages.append({"role": "user", "content":
                              f"{feedback}\nReturn a corrected query in a ```sql block."})
         return analysis

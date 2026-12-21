@@ -26,25 +26,29 @@ from analyst.llm.client import ChatResult, LLMClient
 
 PLAN_SYSTEM = """\
 You plan how to answer a retail analytics question. Two sources exist:
-- a sales warehouse (sales, returns, revenue, counts, dates, states, reasons),
-  queried with SQL;
-- customer reviews (what customers say, complain about or praise), searched
-  by text.
-
-Return only a JSON object with these fields:
-{{
-  "needs_sql": true or false,          // does the question ask for figures?
-  "sql_question": string or null,      // the data part, as a standalone question
-  "needs_reviews": true or false,      // does it ask what customers say?
-  "review_query": string or null,      // short search text for the review part
-  "tpcds_category": "Electronics" or "Home" or null,
-  "tpcds_class": one of the classes below, or null,
-  "min_rating": number or null,        // 4 for praise
-  "max_rating": number or null,        // 2 for complaints
-  "review_class_from_sql": true or false  // reviews are about whichever class the data part finds
-}}
+- a sales warehouse (sales, returns, revenue, counts, dates, states, reasons);
+- customer reviews (what customers say, complain about or praise).
+Do not write SQL. Return only a JSON object with these fields:
+  needs_sql: true if the question asks for figures from the warehouse
+  needs_reviews: true if it asks what customers say
+  review_query: a few search words for the review part, or null
+  tpcds_class: one of the product classes below, or null
+  min_rating: 4 if it asks for praise, else null
+  max_rating: 2 if it asks for complaints or problems, else null
+  review_class_from_sql: true only if the reviews must be about a class the
+    data part has to find first (e.g. "which class ... and what do customers say")
 
 Product classes: {classes}
+
+Example: "How many cameras were sold in 2001, and do buyers praise the zoom?"
+{{"needs_sql": true, "needs_reviews": true, "review_query": "zoom praise",
+ "tpcds_class": "cameras", "min_rating": 4, "max_rating": null,
+ "review_class_from_sql": false}}
+
+Example: "Which Home class sold the most in 1999, and what do unhappy customers say about it?"
+{{"needs_sql": true, "needs_reviews": true, "review_query": "problems complaints",
+ "tpcds_class": null, "min_rating": null, "max_rating": 2,
+ "review_class_from_sql": true}}
 """
 
 DATA_WORDS = re.compile(
@@ -54,6 +58,7 @@ REVIEW_WORDS = re.compile(
     r"\b(customers? (say|complain|report|describe|like|dislike|praise)|complain\w*|"
     r"reviews?|praise|unhappy|happy customers|what do .* say)\b", re.I)
 _JSON = re.compile(r"\{.*\}", re.S)
+_SQLISH = re.compile(r"\b(select|from|where|group by)\b.*\b(from|by)\b", re.I | re.S)
 
 
 @dataclass
@@ -135,15 +140,22 @@ class Planner:
         needs_reviews = bool(d.get("needs_reviews"))
         if not needs_sql and not needs_reviews:
             return fallback_plan(question)
+        query = d.get("review_query")
+        if not isinstance(query, str) or not query.strip() or _SQLISH.search(query):
+            query = question
+        min_r, max_r = _num(d.get("min_rating")), _num(d.get("max_rating"))
         return Plan(
+            # The SQL analyst always gets the original question: small models asked to
+            # restate the data part tend to write (invented) SQL instead.
             needs_sql=needs_sql,
-            sql_question=(d.get("sql_question") or question) if needs_sql else None,
+            sql_question=question if needs_sql else None,
             needs_reviews=needs_reviews,
-            review_query=(d.get("review_query") or question) if needs_reviews else None,
+            review_query=query if needs_reviews else None,
             tpcds_category=d.get("tpcds_category"),
             tpcds_class=d.get("tpcds_class"),
-            min_rating=_num(d.get("min_rating")),
-            max_rating=_num(d.get("max_rating")),
+            # Keep only rating filters that mean something (praise >= 3, complaints <= 3).
+            min_rating=min_r if min_r is not None and 3 <= min_r <= 5 else None,
+            max_rating=max_r if max_r is not None and 1 <= max_r <= 3 else None,
             review_class_from_sql=bool(d.get("review_class_from_sql")) and needs_sql,
         )
 
@@ -157,6 +169,8 @@ class Planner:
             plan.tpcds_class = linked_classes[0]
         if plan.tpcds_class is not None:
             plan.tpcds_category = self.classes[plan.tpcds_class]
+        if linked_classes:
+            plan.review_class_from_sql = False  # the question names its class itself
         if plan.review_class_from_sql:
             plan.tpcds_class = None  # decided after the SQL runs
         return plan

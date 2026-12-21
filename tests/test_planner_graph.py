@@ -159,3 +159,38 @@ def test_plan_step_is_recorded_with_fallback_flag(sql: SqlRunner) -> None:
     agent, _ = _agent(llm, sql)
     trace = agent.run("How many returns in 2002?")
     assert trace.steps[0].tool == "plan" and trace.steps[0].ok is False
+
+
+def test_planner_never_rewrites_the_data_question_and_rejects_sql_as_a_query() -> None:
+    # Seen in the first smoke run: the 7B put invented SQL into the plan.
+    llm = ScriptedLLM([_plan_json(needs_sql=True, needs_reviews=True,
+                                  review_query="SELECT x FROM sales WHERE y GROUP BY z")])
+    q = "How many audio returns in 2002, and what do customers say?"
+    plan, _ = Planner(llm, ITEM_VALUES).plan(q, ["audio"])  # type: ignore[arg-type]
+    assert plan.sql_question == q and plan.review_query == q
+
+
+def test_named_class_wins_over_class_from_sql() -> None:
+    # Seen in the first smoke run: R01 names "audio" but the plan asked to take the
+    # class from SQL, which cleared the filter and skipped the search.
+    llm = ScriptedLLM([_plan_json(needs_sql=True, needs_reviews=True, review_class_from_sql=True)])
+    plan, _ = Planner(llm, ITEM_VALUES).plan("What do customers say about audio?", ["audio"])  # type: ignore[arg-type]
+    assert not plan.review_class_from_sql and plan.tpcds_class == "audio"
+
+
+@pytest.mark.parametrize(("min_r", "max_r", "kept"),
+                         [(2, None, (None, None)), (4, None, (4, None)), (None, 2, (None, 2)),
+                          (None, 5, (None, None))])
+def test_only_meaningful_rating_filters_are_kept(min_r: Any, max_r: Any, kept: tuple) -> None:
+    llm = ScriptedLLM([_plan_json(needs_reviews=True, min_rating=min_r, max_rating=max_r)])
+    plan, _ = Planner(llm, ITEM_VALUES).plan("What do customers say?", [])  # type: ignore[arg-type]
+    assert (plan.min_rating, plan.max_rating) == kept
+
+
+def test_analyst_is_told_when_it_repeats_a_failing_query(sql: SqlRunner) -> None:
+    from analyst.agents.sql_analyst import SqlAnalyst
+
+    bad = "```sql\nSELECT nope FROM sales\n```"
+    llm = ScriptedLLM([bad, bad, "```sql\nSELECT count(*) FROM sales\n```"])
+    a = SqlAnalyst(llm, sql=sql, schema=FakeSchema()).analyze("q")  # type: ignore[arg-type]
+    assert "same query" in llm.seen[2][-1]["content"] and a.final is not None
