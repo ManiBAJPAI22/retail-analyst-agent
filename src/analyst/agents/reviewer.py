@@ -175,8 +175,9 @@ def repair_copied_labels(answer: str, rows: list[list[Any]] | None) -> tuple[str
     if not labels:
         return answer, []
     repairs = []
+    lowered = {lab.lower() for lab in labels}
     for token in dict.fromkeys(_OPAQUE.findall(prose(answer))):
-        if token in labels:
+        if token.lower() in lowered:  # exact, or differs only in case (sentence start)
             continue
         near = [lab for lab in labels if _one_edit_apart(token, lab)]
         if len(near) == 1:

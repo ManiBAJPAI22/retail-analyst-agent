@@ -178,3 +178,10 @@ def test_short_tokens_are_never_touched() -> None:
     answer = "Televison returns rose; portabel ones fell."
     assert repair_copied_labels(answer, rows) == (answer, [])
     assert repair_copied_labels("anything", None) == ("anything", [])
+
+
+def test_case_only_difference_is_not_a_repair() -> None:
+    # W04 (2026-12-21): "Televisions" at the start of a sentence was lowercased.
+    rows = [["televisions", 52]]
+    answer = "Televisions had 52 return records."
+    assert repair_copied_labels(answer, rows) == (answer, [])
