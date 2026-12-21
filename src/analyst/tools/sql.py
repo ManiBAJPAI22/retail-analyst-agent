@@ -88,7 +88,8 @@ class SqlRunner:
             )
         return self._con
 
-    def run(self, sql: str) -> SqlResult:
+    def run(self, sql: str, max_rows: int | None = None) -> SqlResult:
+        limit = max_rows or self.max_rows
         result = SqlResult(sql=sql)
         if problem := check_statement(sql):
             result.error = problem
@@ -100,9 +101,9 @@ class SqlRunner:
         try:
             cur = con.execute(sql)
             result.columns = [d[0] for d in cur.description or []]
-            rows = cur.fetchmany(self.max_rows + 1)
-            result.truncated = len(rows) > self.max_rows
-            result.rows = [list(r) for r in rows[: self.max_rows]]
+            rows = cur.fetchmany(limit + 1)
+            result.truncated = len(rows) > limit
+            result.rows = [list(r) for r in rows[:limit]]
         except duckdb.InterruptException:
             result.error = f"query timed out after {self.timeout_s:.0f}s"
         except duckdb.Error as e:

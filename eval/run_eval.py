@@ -28,6 +28,7 @@ import typer
 from rich.console import Console
 
 from analyst.agents.baseline import BaselineAgent
+from analyst.agents.sql_analyst import SqlAnalystAgent
 from analyst.config import settings
 from analyst.llm.client import LLMClient, QuotaExhausted
 from analyst.tracing import setup_tracing, span
@@ -36,6 +37,11 @@ from eval.scoring import score, summarize
 HERE = Path(__file__).parent
 QUESTIONS = HERE / "questions.jsonl"
 console = Console()
+AGENTS = {"baseline": BaselineAgent, "sql_analyst": SqlAnalystAgent}
+DESCRIPTIONS = {
+    "baseline": "baseline (single agent, no reviewer)",
+    "sql_analyst": "sql_analyst (schema retrieval + error retries, warehouse only)",
+}
 app = typer.Typer(add_completion=False, help=__doc__)
 
 
@@ -101,7 +107,14 @@ def main(
     ids: str = typer.Option("", help="Comma-separated question IDs to run."),
     group: str = typer.Option("", help="warehouse, reviews or both."),
     tag: str = typer.Option("", help="Optional label added to the run id."),
+    agent_name: str = typer.Option(
+        "baseline", "--agent", help="baseline or sql_analyst (warehouse questions only)."
+    ),
 ) -> None:
+    if agent_name not in AGENTS:
+        raise SystemExit(f"unknown agent {agent_name!r}; choose from {sorted(AGENTS)}")
+    if agent_name == "sql_analyst" and not group and not ids:
+        group = "warehouse"  # it answers from the warehouse only
     if provider:
         settings.llm_provider = provider  # type: ignore[assignment]
     llm = LLMClient.from_settings()
@@ -111,7 +124,7 @@ def main(
 
     stamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
     model_slug = llm.model.replace("/", "_").replace(":", "-")
-    run_id = "_".join(p for p in (stamp, "baseline", settings.llm_provider, model_slug, tag) if p)
+    run_id = "_".join(p for p in (stamp, agent_name, settings.llm_provider, model_slug, tag) if p)
     runs_dir = HERE / "runs" / run_id
     runs_dir.mkdir(parents=True, exist_ok=True)
     (HERE / "results").mkdir(exist_ok=True)
@@ -119,9 +132,9 @@ def main(
     commit = _git_commit()  # at start: the code this run actually executes
     if commit.endswith("-dirty"):
         console.print("[yellow]Uncommitted changes: results will be marked -dirty.[/yellow]")
-    if setup_tracing(project=f"baseline-{settings.llm_provider}"):
+    if setup_tracing(project=f"{agent_name}-{settings.llm_provider}"):
         console.print(f"Tracing to Phoenix: {settings.phoenix_collector_endpoint}")
-    agent = BaselineAgent(llm)
+    agent = AGENTS[agent_name](llm)
     scores: list[dict[str, Any]] = []
     started = time.monotonic()
     with (runs_dir / "traces.jsonl").open("w") as traces:
@@ -161,7 +174,7 @@ def main(
 
     meta = {
         "run_id": run_id,
-        "agent": "baseline (single agent, no reviewer)",
+        "agent": DESCRIPTIONS[agent_name],
         "provider": settings.llm_provider,
         "model": llm.model,
         "commit": commit,
