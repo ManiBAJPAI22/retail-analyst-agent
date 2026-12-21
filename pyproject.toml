@@ -15,6 +15,7 @@ dependencies = [
     "qdrant-client>=1.12",
     # retrieval
     "sentence-transformers>=3.3",
+    "fastembed>=0.5", # BM25 sparse vectors for hybrid search
     # agents + llm
     "langgraph>=0.2.50",
     "langchain-core>=0.3",

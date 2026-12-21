@@ -20,7 +20,7 @@ htmlcov/
 data/warehouse/
 data/reviews/
 data/raw/
-qdrant_storage/
+data/qdrant_local/
 
 # LLM response cache (keep the dir, not the contents)
 .cache/

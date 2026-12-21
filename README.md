@@ -82,7 +82,10 @@ Prerequisites: Python 3.12 (managed by `uv`), Docker.
 
 ```bash
 uv sync                                   # install dependencies
-docker compose up -d postgres qdrant      # backing services
+cp .env.example .env                      # then edit as needed
+docker compose up -d qdrant               # vector index server
+# or skip the server: set QDRANT_PATH=data/qdrant_local in .env to use
+# Qdrant's embedded mode (same API; fine for development)
 
 uv run python data/tpcds_load.py          # generate the warehouse (sf 0.1)
 uv run python data/reviews_load.py        # sample 50k reviews per category
