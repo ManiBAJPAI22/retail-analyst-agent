@@ -19,7 +19,7 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from analyst.agents.baseline import Step, Trace
-from analyst.agents.planner import Plan, Planner
+from analyst.agents.planner import Plan, Planner, data_part
 from analyst.agents.researcher import Research, Researcher
 from analyst.agents.sql_analyst import SqlAnalysis, SqlAnalyst
 from analyst.llm.client import ChatResult, LLMClient
@@ -81,7 +81,9 @@ class MultiAgent:
 
     def _sql(self, state: State) -> State:
         plan = state["plan"]
-        analysis = self.analyst.analyze(plan.sql_question or state["question"])
+        q = state["question"]
+        # The analyst gets only the figures part of a combined question.
+        analysis = self.analyst.analyze(data_part(q) if plan.needs_reviews else q)
         update: State = {"analysis": analysis, "llm": [*state["llm"], *analysis.llm_results]}
         if plan.review_class_from_sql and analysis.final and analysis.final.rows:
             first = str(analysis.final.rows[0][0])

@@ -58,6 +58,15 @@ REVIEW_WORDS = re.compile(
     r"\b(customers? (say|complain|report|describe|like|dislike|praise)|complain\w*|"
     r"reviews?|praise|unhappy|happy customers|what do .* say)\b", re.I)
 _JSON = re.compile(r"\{.*\}", re.S)
+# Start of a clause about what customers say: an "and" that opens a question
+# ("..., and what do customers say ...") whose clause mentions customers or reviews.
+# Requiring a question word keeps "between 2001 and 2002" intact.
+_REVIEW_CLAUSE = re.compile(
+    r",?\s+and\s+(?=(what|why|how|do|does|did|are|is|which|whether)\b[^?]*\b"
+    r"(customers?|buyers?|reviews?|reviewers?|complain\w*|praise\w*|dislike|like|"
+    r"say|says|said|describe)\b)",
+    re.I,
+)
 _SQLISH = re.compile(r"\b(select|from|where|group by)\b.*\b(from|by)\b", re.I | re.S)
 
 
@@ -95,6 +104,21 @@ def _num(v: Any) -> float | None:
         return float(v) if v is not None and v != "" else None
     except (TypeError, ValueError):
         return None
+
+
+def data_part(question: str) -> str:
+    """The figures part of a combined question, for the SQL analyst.
+
+    "How many audio items were returned in 2002, and what do customers complain
+    about?" -> "How many audio items were returned in 2002?". Given the whole
+    question, the analyst tried to answer the review part in SQL (grouping by
+    return reason), which broke the counts. If no review clause is found, the
+    whole question is returned unchanged.
+    """
+    m = _REVIEW_CLAUSE.search(question)
+    if not m or m.start() < 10:
+        return question
+    return question[: m.start()].rstrip(" ,;") + "?"
 
 
 def fallback_plan(question: str) -> Plan:

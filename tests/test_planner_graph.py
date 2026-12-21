@@ -194,3 +194,49 @@ def test_analyst_is_told_when_it_repeats_a_failing_query(sql: SqlRunner) -> None
     llm = ScriptedLLM([bad, bad, "```sql\nSELECT count(*) FROM sales\n```"])
     a = SqlAnalyst(llm, sql=sql, schema=FakeSchema()).analyze("q")  # type: ignore[arg-type]
     assert "same query" in llm.seen[2][-1]["content"] and a.final is not None
+
+
+# --- data part of combined questions (sentences not in the evaluation set) -------------
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("How many blenders were sold in 1999, and what do buyers say about the noise?",
+         "How many blenders were sold in 1999?"),
+        ("What was web revenue between 2000 and 2001, and why do customers return kettles?",
+         "What was web revenue between 2000 and 2001?"),  # "and" inside the data part
+        ("Which state bought the most rugs and how do reviewers describe the colours?",
+         "Which state bought the most rugs?"),  # no comma
+        ("Top 5 promotions by revenue in 2002, and do customers praise the discounts?",
+         "Top 5 promotions by revenue in 2002?"),
+    ],
+)
+def test_data_part_keeps_only_the_figures_clause(question: str, expected: str) -> None:
+    from analyst.agents.planner import data_part
+
+    assert data_part(question) == expected
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How many store and web returns were there in 2002?",  # "and" without a review clause
+        "What do customers say about TV remotes?",  # review-only: nothing to split
+        "Compare sales of audio and televisions in 2001 and 2002.",
+    ],
+)
+def test_data_part_leaves_other_questions_unchanged(question: str) -> None:
+    from analyst.agents.planner import data_part
+
+    assert data_part(question) == question
+
+
+def test_combined_question_sends_only_the_data_part_to_the_analyst(sql: SqlRunner) -> None:
+    llm = ScriptedLLM([_plan_json(needs_sql=True, needs_reviews=True, tpcds_class="audio"),
+                       "```sql\nSELECT n FROM sales WHERE i_class = 'audio'\n```",
+                       "45 returns [ELEC-aaaaaaaaaaaa]."])
+    agent, _ = _agent(llm, sql)
+    agent.run("How many audio returns in 2002, and what do customers complain about?")
+    sql_prompt = llm.seen[1][-1]["content"]
+    assert sql_prompt == "How many audio returns in 2002?"
