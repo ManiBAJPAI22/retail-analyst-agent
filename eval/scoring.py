@@ -206,6 +206,10 @@ def score(
         s["citations_valid"] = citations_valid(trace["cited_ids"], trace["retrieved_ids"])
         cited_relevant = [c for c in trace["cited_ids"] if c in gold_ids]
         s["cited_relevant"] = len(cited_relevant)
+    notes = trace.get("notes") or {}
+    if "review_initial_ok" in notes:
+        s["reviewer_flagged"] = not notes["review_initial_ok"]
+        s["reviewer_final_ok"] = notes["review_final_ok"]
     s["stop_reason"] = trace["stop_reason"]
     s["llm_calls"] = trace["llm_calls"]
     s["recovered_calls"] = trace["recovered_calls"]
@@ -251,5 +255,7 @@ def summarize(scores: list[dict[str, Any]]) -> dict[str, Any]:
             "output_tokens": sum(r["output_tokens"] for r in rows),
             "p50_seconds": pct(latency, 0.5),
             "p95_seconds": pct(latency, 0.95),
+            "reviewer_flag_rate": rate(rows, "reviewer_flagged"),
+            "reviewer_final_ok_rate": rate(rows, "reviewer_final_ok"),
         }
     return out

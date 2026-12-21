@@ -1,0 +1,147 @@
+"""Reviewer: check an answer against its evidence before it is returned.
+
+The checks are code, not a model judging a model, so they are exact and cheap:
+
+1. Citations: every cited review ID must be among the reviews retrieved for this
+   question (catches copied example IDs, finding F3, and miscopied IDs, F4).
+2. Numbers: every number stated in the answer must appear in the query result or
+   in a retrieved review, allowing the rounding the answer used. Years and small
+   integers (list positions, "top 3") are exempt.
+3. Result labels: when the query result is small (10 rows or fewer), each text
+   value in it must be named in the answer. This catches an answer naming a
+   different state or class than the data did, or leaving the key one out.
+
+A failing answer goes back to the answer writer once with the problems listed.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+CITATION = re.compile(r"\b(?:ELEC|HOME)-[0-9a-f]{12}\b")
+_CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+_NUMBER = re.compile(r"(?<![\w-])-?\$?\d[\d,]*(?:\.\d+)?(?![\w-])")
+# Evidence may glue units to numbers ("die within 15min"); read those leniently.
+_EVIDENCE_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+SMALL_INT = 12
+MAX_LABEL_ROWS = 10
+
+
+@dataclass
+class Review:
+    issues: list[str] = field(default_factory=list)
+    invalid_citations: list[str] = field(default_factory=list)
+    unsupported_numbers: list[str] = field(default_factory=list)
+    missing_labels: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.issues
+
+
+def prose(answer: str) -> str:
+    return _CODE.sub(" ", answer)
+
+
+def _numbers(text: str) -> list[tuple[str, float, int]]:
+    """(as written, value, decimals written) for each number in the text."""
+    out = []
+    for token in _NUMBER.findall(text):
+        raw = token.replace("$", "").replace(",", "")
+        try:
+            value = float(raw)
+        except ValueError:
+            continue
+        out.append((token, value, len(raw.split(".")[1]) if "." in raw else 0))
+    return out
+
+
+def _evidence_numbers(text: str) -> list[float]:
+    out = []
+    for token in _EVIDENCE_NUMBER.findall(text):
+        try:
+            out.append(float(token.replace(",", "")))
+        except ValueError:
+            continue
+    return out
+
+
+def _is_exempt(value: float, decimals: int, question: str) -> bool:
+    if decimals == 0 and abs(value) <= SMALL_INT:
+        return True  # list positions, "top 3", quarter or month numbers
+    if decimals == 0 and 1990 <= value <= 2030:
+        return True  # years
+    return any(abs(v - value) < 1e-9 for _, v, _ in _numbers(question))
+
+
+def _supported(value: float, decimals: int, evidence: list[float]) -> bool:
+    for e in evidence:
+        if abs(e - value) <= max(0.01, 1e-6 * abs(e)) or round(e, decimals) == value:
+            return True
+        if value >= 0 and e < 0 and round(-e, decimals) == value:
+            return True  # "decreased by 1.69%" for a result of -1.69
+    return False
+
+
+def _cell_numbers(rows: list[list[Any]]) -> list[float]:
+    out: list[float] = []
+    for row in rows:
+        for v in row:
+            if isinstance(v, bool):
+                continue
+            if isinstance(v, int | float | Decimal):
+                out.append(float(v))
+            elif isinstance(v, str):
+                out.extend(n for _, n, _ in _numbers(v))
+    return out
+
+
+def _label_named(label: str, text: str) -> bool:
+    pattern = r"(?<![A-Za-z0-9])" + re.escape(label.strip()) + r"(?![A-Za-z0-9])"
+    return re.search(pattern, text, re.I) is not None
+
+
+def review_answer(
+    answer: str,
+    question: str,
+    result_rows: list[list[Any]] | None,
+    retrieved: dict[str, str],
+) -> Review:
+    """Check `answer` against the query result rows and the retrieved reviews.
+
+    `retrieved` maps review ID to review text.
+    """
+    r = Review()
+    text = prose(answer)
+
+    for cid in dict.fromkeys(CITATION.findall(text)):
+        if cid not in retrieved:
+            r.invalid_citations.append(cid)
+            r.issues.append(f"cites {cid}, which is not one of the reviews provided")
+
+    evidence = _cell_numbers(result_rows or [])
+    for review_text in retrieved.values():
+        evidence.extend(_evidence_numbers(review_text))
+    for token, value, decimals in _numbers(text):
+        if _is_exempt(value, decimals, question) or _supported(value, decimals, evidence):
+            continue
+        r.unsupported_numbers.append(token)
+        r.issues.append(f"states {token}, which is not in the query result or the reviews")
+
+    if result_rows and len(result_rows) <= MAX_LABEL_ROWS:
+        for row in result_rows:
+            for v in row:
+                if isinstance(v, str) and v.strip() and not _label_named(v, text):
+                    r.missing_labels.append(v)
+                    r.issues.append(f"does not name '{v}' from the query result")
+    return r
+
+
+def strip_invalid_citations(answer: str, invalid: list[str]) -> str:
+    for cid in invalid:
+        answer = re.sub(rf"\s*\[{re.escape(cid)}\]", "", answer)
+        answer = answer.replace(cid, "")
+    return answer

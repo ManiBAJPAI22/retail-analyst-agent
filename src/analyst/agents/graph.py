@@ -21,6 +21,7 @@ from langgraph.graph import END, START, StateGraph
 from analyst.agents.baseline import Step, Trace
 from analyst.agents.planner import Plan, Planner, data_part
 from analyst.agents.researcher import Research, Researcher
+from analyst.agents.reviewer import review_answer, strip_invalid_citations
 from analyst.agents.sql_analyst import SqlAnalysis, SqlAnalyst
 from analyst.llm.client import ChatResult, LLMClient
 from analyst.tools.schema_index import SchemaIndex
@@ -48,11 +49,21 @@ class State(TypedDict, total=False):
     research: Research
     review_class: str | None
     answer: str
+    draft: str  # the answer prose, without the appended SQL
+    review_round: int
+    feedback: list[str]
+    reviews: list[dict[str, Any]]
     llm: list[ChatResult]
 
 
+UNVERIFIED_NOTE = (
+    "Note: the reviewer could not verify every statement above against the query "
+    "result and the reviews."
+)
+
+
 class MultiAgent:
-    name = "multi_agent (planner + SQL analyst + review researcher; no reviewer yet)"
+    name = "multi_agent (planner + SQL analyst + review researcher)"
 
     def __init__(
         self,
@@ -60,8 +71,10 @@ class MultiAgent:
         sql: SqlRunner | None = None,
         schema: SchemaIndex | None = None,
         researcher: Researcher | None = None,
+        reviewer: bool = False,
     ) -> None:
         self.llm = llm
+        self.reviewer = reviewer
         self.sql = sql or SqlRunner()
         self.schema = schema or SchemaIndex(self.sql)
         self.analyst = SqlAnalyst(llm, sql=self.sql, schema=self.schema)
@@ -112,15 +125,56 @@ class MultiAgent:
             scope = research.filters.tpcds_class if research.filters else state.get("review_class")
             header = f"Customer reviews{f' (class: {scope})' if scope else ''}:"
             parts.append(f"{header}\n{research.passages() if research.hits else '(none found)'}")
+        if feedback := state.get("feedback"):
+            # Revision round: same evidence, plus the previous answer and its problems.
+            parts.append(
+                f"Your previous answer:\n{state['draft']}\n\n"
+                "A reviewer checked it against the evidence and found these problems:\n"
+                + "\n".join(f"- {f}" for f in feedback)
+                + "\n\nWrite a corrected answer that fixes them, using only the evidence "
+                "above. Name result values exactly as they appear in the query result."
+            )
         reply = self.llm.chat(
             [{"role": "system", "content": ANSWER_SYSTEM},
              {"role": "user", "content": "\n\n".join(parts)}],
             max_tokens=600,
         )
-        answer = reply.content.strip()
+        draft = reply.content.strip()
+        return {"draft": draft, "answer": self._with_sql(draft, state),
+                "llm": [*state["llm"], reply]}
+
+    @staticmethod
+    def _with_sql(draft: str, state: State) -> str:
+        analysis = state.get("analysis")
         if analysis is not None and analysis.final is not None:
-            answer += f"\n\n```sql\n{analysis.final.sql}\n```"
-        return {"answer": answer, "llm": [*state["llm"], reply]}
+            return f"{draft}\n\n```sql\n{analysis.final.sql}\n```"
+        return draft
+
+    def _review(self, state: State) -> State:
+        analysis = state.get("analysis")
+        rows = analysis.final.rows if analysis is not None and analysis.final else None
+        research = state.get("research")
+        retrieved = {h.review_id: str(h.payload.get("text", "")) for h in research.hits} \
+            if research is not None else {}
+        round_ = state.get("review_round", 0)
+        with span("reviewer", "CHAIN", input_value=state["draft"]) as s:
+            r = review_answer(state["draft"], state["question"], rows, retrieved)
+            set_output(s, {"round": round_, "issues": r.issues}, ok=r.ok)
+        reviews = [*state.get("reviews", []), {"round": round_, "issues": r.issues}]
+        if r.ok:
+            return {"reviews": reviews}
+        if round_ == 0:
+            return {"reviews": reviews, "review_round": 1, "feedback": r.issues}
+        # Still failing after one revision: drop citations that point nowhere and say so.
+        draft = strip_invalid_citations(state["draft"], r.invalid_citations)
+        draft = f"{draft}\n\n{UNVERIFIED_NOTE}"
+        return {"reviews": reviews, "draft": draft, "answer": self._with_sql(draft, state)}
+
+    @staticmethod
+    def _after_review(state: State) -> str:
+        """Rewrite once if the first review found problems; otherwise finish."""
+        reviews = state.get("reviews", [])
+        return "answer" if len(reviews) == 1 and reviews[0]["issues"] else END
 
     # --- wiring -----------------------------------------------------------------------
 
@@ -142,7 +196,12 @@ class MultiAgent:
             ["research", "answer"],
         )
         g.add_edge("research", "answer")
-        g.add_edge("answer", END)
+        if not self.reviewer:
+            g.add_edge("answer", END)
+            return g.compile()
+        g.add_node("review", self._review)
+        g.add_edge("answer", "review")
+        g.add_conditional_edges("review", self._after_review, ["answer", END])
         return g.compile()
 
     # --- entry point ------------------------------------------------------------------
@@ -176,6 +235,13 @@ class MultiAgent:
             output = " ".join(ids) if searched else "skipped: no known class to search for"
             args = {"query": research.query}
             trace.steps.append(Step("search_reviews", args, output, True, False))
+        if reviews := state.get("reviews"):
+            for rv in reviews:
+                trace.steps.append(Step("review", {"round": rv["round"]},
+                                        "; ".join(rv["issues"]) or "ok", not rv["issues"], False))
+            trace.notes["review_initial_ok"] = not reviews[0]["issues"]
+            trace.notes["review_final_ok"] = not reviews[-1]["issues"]
+            trace.notes["review_rounds"] = len(reviews)
         for r in state.get("llm", []):
             trace.llm_calls += 1
             trace.cached_calls += r.cached

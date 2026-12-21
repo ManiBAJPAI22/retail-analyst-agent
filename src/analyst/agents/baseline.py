@@ -122,6 +122,7 @@ class Trace:
     llm_seconds: float = 0.0  # sum of original call latencies, cache or not
     tool_seconds: float = 0.0  # time spent running SQL and search
     wall_seconds: float = 0.0  # includes rate-limit waits; near zero on cache replays
+    notes: dict[str, Any] = field(default_factory=dict)  # agent-specific facts (reviewer)
 
     @property
     def latency_seconds(self) -> float:
@@ -156,6 +157,7 @@ class Trace:
             "tool_seconds": round(self.tool_seconds, 3),
             "latency_seconds": round(self.latency_seconds, 3),
             "wall_seconds": round(self.wall_seconds, 3),
+            "notes": self.notes,
         }
 
 

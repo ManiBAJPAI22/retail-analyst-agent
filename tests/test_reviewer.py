@@ -1,0 +1,143 @@
+"""Reviewer checks, using the failures seen in the evaluation runs, and the revision loop."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from analyst.agents.graph import UNVERIFIED_NOTE, MultiAgent
+from analyst.agents.reviewer import review_answer, strip_invalid_citations
+from analyst.tools.sql import SqlRunner
+from tests.test_planner_graph import FakeResearcher, FakeSchema, ScriptedLLM, _plan_json
+
+REVIEWS = {"ELEC-40529f3eee61": "Great picture, about 55 inches and bright."}
+
+
+# --- the checks, on failures seen in real runs -----------------------------------------
+
+
+def test_f3_example_id_cited_with_no_reviews() -> None:
+    r = review_answer("Customers complained [ELEC-0123456789ab].", "q", [["musical", 58]], {})
+    assert r.invalid_citations == ["ELEC-0123456789ab"]
+
+
+def test_f4_miscopied_id() -> None:
+    r = review_answer("Praised for picture [ELEC-60a29f3eee61].", "q", None, REVIEWS)
+    assert r.invalid_citations == ["ELEC-60a29f3eee61"]
+
+
+def test_w21_answer_names_a_different_state_than_the_result() -> None:
+    r = review_answer("Customers from California (CA) had the most returns.", "q", [["TX"]], {})
+    assert r.missing_labels == ["TX"]
+
+
+def test_c01_answer_omits_the_class_the_query_found() -> None:
+    r = review_answer("The top class had 58 returns. No review evidence.", "q",
+                      [["musical", 58]], {})
+    assert r.missing_labels == ["musical"]
+
+
+def test_numbers_not_in_the_evidence_are_flagged() -> None:
+    r = review_answer("TX had $2,549,896.22 in revenue.", "q", [["TX", 1628946.98]], {})
+    assert r.unsupported_numbers == ["$2,549,896.22"]
+
+
+# --- things that must not be flagged ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "In 2002, the top 3 classes started with musical.",  # year, small ints
+        "musical had 58 returns, 1. musical 2. audio",
+        "Revenue decreased by 1.69% (-1.69 change) for musical.",  # sign stated in words
+        "A buyer says the TV is about 55 inches [ELEC-40529f3eee61]. musical",  # review number
+        "musical: 58 returns.\n```sql\nSELECT 123456 FROM t\n```",  # numbers in SQL ignored
+    ],
+)
+def test_supported_answers_pass(answer: str) -> None:
+    rows = [["musical", 58, -1.69]]  # one label, named by every answer above
+    r = review_answer(answer, "Top 3 classes by returns in 2002?", rows, REVIEWS)
+    assert r.ok, r.issues
+
+
+def test_numbers_glued_to_units_in_reviews_count_as_evidence() -> None:
+    # Dry run on real answers: R01 said "die within 15 minutes"; the review wrote "15min".
+    reviews = {"ELEC-ff3ac0a12319": "when charged it would die within 15min."}
+    answer = "One says the earbuds die within 15 minutes [ELEC-ff3ac0a12319]."
+    assert review_answer(answer, "q", None, reviews).ok
+
+
+def test_labels_are_not_required_for_large_results() -> None:
+    rows = [[f"item{i}", i] for i in range(20)]
+    assert review_answer("Twenty items.", "q", rows, {}).missing_labels == []
+
+
+def test_strip_invalid_citations_removes_brackets_and_ids() -> None:
+    text = "Good picture [ELEC-60a29f3eee61] and sound [ELEC-40529f3eee61]."
+    out = strip_invalid_citations(text, ["ELEC-60a29f3eee61"])
+    assert out == "Good picture and sound [ELEC-40529f3eee61]."
+
+
+# --- the revision loop -----------------------------------------------------------------
+
+
+@pytest.fixture
+def sql(tmp_path: Path) -> SqlRunner:
+    db = tmp_path / "w.duckdb"
+    con = duckdb.connect(str(db))
+    con.execute("CREATE TABLE sales AS SELECT * FROM (VALUES ('TX', 401)) t(ca_state, n)")
+    con.close()
+    return SqlRunner(db)
+
+
+def _agent(llm: ScriptedLLM, sql: SqlRunner) -> MultiAgent:
+    return MultiAgent(llm, sql=sql, schema=FakeSchema(), researcher=FakeResearcher(),  # type: ignore[arg-type]
+                      reviewer=True)
+
+
+def _warehouse_turns(*answers: str) -> list[str]:
+    return [_plan_json(needs_sql=True), "```sql\nSELECT ca_state, n FROM sales\n```", *answers]
+
+
+def test_flagged_answer_is_rewritten_once_and_passes(sql: SqlRunner) -> None:
+    llm = ScriptedLLM(_warehouse_turns("California had the most returns.",
+                                       "TX had the most returns (401)."))
+    trace = _agent(llm, sql).run("Which state had the most returns?")
+    assert trace.answer.startswith("TX had the most returns (401).")
+    assert trace.notes == {"review_initial_ok": False, "review_final_ok": True, "review_rounds": 2}
+    revision_prompt = llm.seen[-1][-1]["content"]
+    assert "does not name 'TX'" in revision_prompt and "California" in revision_prompt
+
+
+def test_still_failing_after_revision_gets_a_visible_note(sql: SqlRunner) -> None:
+    llm = ScriptedLLM(_warehouse_turns("California [ELEC-0123456789ab].",
+                                       "California again [ELEC-0123456789ab]."))
+    trace = _agent(llm, sql).run("Which state had the most returns?")
+    assert "ELEC-0123456789ab" not in trace.answer  # the citation that points nowhere is gone
+    assert UNVERIFIED_NOTE in trace.answer
+    assert trace.notes["review_final_ok"] is False and trace.llm_calls == 4
+
+
+def test_good_first_answer_is_not_rewritten(sql: SqlRunner) -> None:
+    llm = ScriptedLLM(_warehouse_turns("TX had the most returns (401)."))
+    trace = _agent(llm, sql).run("Which state had the most returns?")
+    assert trace.llm_calls == 3 and trace.notes["review_rounds"] == 1
+
+
+def test_without_the_reviewer_the_graph_is_unchanged(sql: SqlRunner) -> None:
+    llm = ScriptedLLM(_warehouse_turns("California had the most returns."))
+    agent = MultiAgent(llm, sql=sql, schema=FakeSchema(), researcher=FakeResearcher())  # type: ignore[arg-type]
+    trace = agent.run("Which state had the most returns?")
+    assert trace.answer.startswith("California") and trace.notes == {}
+
+
+def test_first_answer_prompt_is_identical_with_and_without_reviewer(sql: SqlRunner) -> None:
+    # Keeps the ablation clean: unflagged questions replay from the cache.
+    a, b = (ScriptedLLM(_warehouse_turns("TX had 401.")) for _ in range(2))
+    MultiAgent(a, sql=sql, schema=FakeSchema(), researcher=FakeResearcher()).run("q")  # type: ignore[arg-type]
+    _agent(b, sql).run("q")
+    assert a.seen == b.seen
+

@@ -38,11 +38,17 @@ from eval.scoring import score, summarize
 HERE = Path(__file__).parent
 QUESTIONS = HERE / "questions.jsonl"
 console = Console()
-AGENTS = {"baseline": BaselineAgent, "sql_analyst": SqlAnalystAgent, "multi_agent": MultiAgent}
+AGENTS: dict[str, Any] = {
+    "baseline": BaselineAgent,
+    "sql_analyst": SqlAnalystAgent,
+    "multi_agent": MultiAgent,
+    "full": lambda llm: MultiAgent(llm, reviewer=True),
+}
 DESCRIPTIONS = {
     "baseline": "baseline (single agent, no reviewer)",
     "sql_analyst": "sql_analyst (schema retrieval + error retries, warehouse only)",
     "multi_agent": "multi_agent (planner + SQL analyst + review researcher, no reviewer)",
+    "full": "full (planner + SQL analyst + review researcher + reviewer)",
 }
 app = typer.Typer(add_completion=False, help=__doc__)
 
@@ -104,6 +110,13 @@ def render_markdown(meta: dict[str, Any], summary: dict[str, Any]) -> str:
         "(`eval/build_questions.py`), so retrieval scores against them are a lower bound.",
         "Latency is model time plus tool time per question (rate-limit waits excluded).",
     ]
+    rv = summary.get("all", {})
+    if rv.get("reviewer_flag_rate") is not None:
+        lines += [
+            "",
+            f"Reviewer: flagged {100 * rv['reviewer_flag_rate']:.1f}% of first answers; "
+            f"{100 * rv['reviewer_final_ok_rate']:.1f}% of final answers passed its checks.",
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -115,7 +128,7 @@ def main(
     tag: str = typer.Option("", help="Optional label added to the run id."),
     agent_name: str = typer.Option(
         "baseline", "--agent",
-        help="baseline, sql_analyst (warehouse questions only) or multi_agent.",
+        help="baseline, sql_analyst (warehouse only), multi_agent or full.",
     ),
 ) -> None:
     if agent_name not in AGENTS:
