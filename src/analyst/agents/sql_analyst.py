@@ -7,8 +7,11 @@ guessed column names and rarely got a working query. This agent:
    spelled out, plus matching glossary definitions and value hints;
 2. asks for one SQL query in a ```sql block (no tool calling, so tool-call
    formatting problems such as finding F1 do not arise);
-3. runs it read-only; on an error or an empty result, sends that back and asks
-   for a corrected query, up to `max_retries` times;
+3. checks its joins before running it (tools/sql_check.py: a join that pairs
+   every row with every row, or a returns-to-sales join on one key only, gives
+   wrong numbers rather than errors, so such a query is sent back, not run);
+   then runs it read-only; on a join problem, an error or an empty result,
+   sends that back and asks for a corrected query, up to `max_retries` times;
 4. writes the answer in a separate short call that sees only the question,
    the query and its result, and appends the query that ran.
 """
@@ -23,6 +26,7 @@ from analyst.agents.baseline import Step, Trace
 from analyst.llm.client import ChatResult, LLMClient, Message
 from analyst.tools.schema_index import SchemaContext, SchemaIndex
 from analyst.tools.sql import SqlResult, SqlRunner
+from analyst.tools.sql_check import join_problems
 from analyst.tracing import set_output, span
 
 SQL_SYSTEM = """\
@@ -41,6 +45,7 @@ using only the query result provided. State the exact values from the result
 is empty or does not answer the question, say so. Do not include SQL.
 """
 
+JOIN_CHECK = "Join check: "
 _SQL_BLOCK = re.compile(r"```(?:sql)?\s*(.*?)```", re.S | re.I)
 _BARE_SQL = re.compile(r"^\s*(select|with)\b", re.I)
 
@@ -97,14 +102,22 @@ class SqlAnalyst:
                 messages.append({"role": "user", "content":
                                  "Reply with one SQL query in a ```sql block."})
                 continue
-            with span("tool.run_sql", "TOOL", input_value={"sql": sql},
-                      **{"tool.name": "run_sql"}) as s:
-                result = self.sql.run(sql)
-                set_output(s, result.to_text(), ok=result.ok)
+            if problems := join_problems(sql, self.schema.prefixes):
+                # Wrong joins return wrong numbers, not errors: do not run the query.
+                with span("sql.join_check", "TOOL", input_value={"sql": sql}) as s:
+                    result = SqlResult(sql=sql, error=JOIN_CHECK + " ".join(problems))
+                    set_output(s, result.error, ok=False)
+            else:
+                with span("tool.run_sql", "TOOL", input_value={"sql": sql},
+                          **{"tool.name": "run_sql"}) as s:
+                    result = self.sql.run(sql)
+                    set_output(s, result.to_text(), ok=result.ok)
             analysis.attempts.append(result)
             if result.ok and result.rows:
                 break
             feedback = (
+                f"The query was not run: {result.error}"
+                if result.error and result.error.startswith(JOIN_CHECK) else
                 f"The query failed: {result.error}" if not result.ok else
                 "The query returned no rows. Check the filters: text values are "
                 "case-sensitive and must match the values given above."

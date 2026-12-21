@@ -120,6 +120,11 @@ class SchemaIndex:
             self._vectors = self.embedder.dense_passages([t.doc for t in self.tables.values()])
         return self._vectors
 
+    @property
+    def prefixes(self) -> dict[str, str]:
+        """Table -> column prefix, e.g. item -> i (for the join checks)."""
+        return {name: t.prefix for name, t in self.tables.items()}
+
     def retrieve(self, question: str, k: int = 3) -> SchemaContext:
         names = list(self.tables)
         scores = self._matrix() @ self.embedder.dense_query(question)
@@ -150,7 +155,11 @@ class SchemaIndex:
                     desc = "primary key"
                 lines.append(f"  {col}: {desc}")
             if name in RETURN_LINKS:
-                lines.append(f"  -- links to its sale: {RETURN_LINKS[name]}")
+                # Said this way because the 7B joined returns to sales when it did not
+                # need to, on one key only (docs/challenges.md, C11).
+                lines.append("  -- has its own item, customer and date keys; join the "
+                             "sales table only for a column this table lacks, and then on "
+                             f"both keys: {RETURN_LINKS[name]}")
             parts.append("\n".join(lines))
         if ctx.glossary:
             parts.append("DEFINITIONS\n" + "\n".join(f"- {g}" for g in ctx.glossary))

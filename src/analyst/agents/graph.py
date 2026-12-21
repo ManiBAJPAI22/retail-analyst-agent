@@ -21,7 +21,11 @@ from langgraph.graph import END, START, StateGraph
 from analyst.agents.baseline import Step, Trace
 from analyst.agents.planner import Plan, Planner, data_part
 from analyst.agents.researcher import Research, Researcher
-from analyst.agents.reviewer import review_answer, strip_invalid_citations
+from analyst.agents.reviewer import (
+    repair_copied_labels,
+    review_answer,
+    strip_invalid_citations,
+)
 from analyst.agents.sql_analyst import SqlAnalysis, SqlAnalyst
 from analyst.llm.client import ChatResult, LLMClient
 from analyst.tools.schema_index import SchemaIndex
@@ -50,6 +54,7 @@ class State(TypedDict, total=False):
     review_class: str | None
     answer: str
     draft: str  # the answer prose, without the appended SQL
+    label_repairs: list[str]  # opaque result values the model retyped wrongly, fixed
     review_round: int
     feedback: list[str]
     reviews: list[dict[str, Any]]
@@ -140,8 +145,11 @@ class MultiAgent:
             max_tokens=600,
         )
         draft = reply.content.strip()
+        rows = analysis.final.rows if analysis is not None and analysis.final else None
+        draft, repairs = repair_copied_labels(draft, rows)
         return {"draft": draft, "answer": self._with_sql(draft, state),
-                "llm": [*state["llm"], reply]}
+                "llm": [*state["llm"], reply],
+                "label_repairs": [*state.get("label_repairs", []), *repairs]}
 
     @staticmethod
     def _with_sql(draft: str, state: State) -> str:
@@ -243,6 +251,8 @@ class MultiAgent:
             trace.notes["review_initial_ok"] = not reviews[0]["issues"]
             trace.notes["review_final_ok"] = not reviews[-1]["issues"]
             trace.notes["review_rounds"] = len(reviews)
+        if repairs := state.get("label_repairs"):
+            trace.notes["label_repairs"] = repairs
         for r in state.get("llm", []):
             trace.llm_calls += 1
             trace.cached_calls += r.cached

@@ -1,0 +1,130 @@
+# Challenges
+
+Problems met while building this project, what caused them and what was done.
+Model behaviour worth studying in its own right is in [findings.md](findings.md);
+this log covers everything else as well. Numbers come from this project's own
+runs and logs.
+
+## Environment and data
+
+### C1. Python 3.14 was too new for the ML stack
+
+The system Python was 3.14; PyTorch (needed by sentence-transformers) had no
+wheels for it. The project pins Python 3.12 through `uv`.
+
+### C2. The reviews dataset could not be loaded the standard way
+
+Amazon Reviews 2023 on the Hugging Face Hub ships a loading script, and
+`datasets` 5.x no longer runs loading scripts. The loader reads the raw JSONL
+files instead, at a pinned revision, with seeded byte-range sampling through
+`HfFileSystem`, stratified across each file so the sample is not just its
+first megabytes.
+
+### C3. Exact duplicate reviews
+
+About 1.7% of sampled reviews were exact duplicates in the source, so review
+IDs (content hashes) collided and slices came up short. Each slice now draws a
+25% reserve and fills from it.
+
+### C4. An 11.8 GB metadata file
+
+Home_and_Kitchen product metadata is a single 11.8 GB JSONL file with no
+Parquet copy. It is read with a parallel range scan that searches for
+`"parent_asin": "` and keeps only products that have sampled reviews; a line
+belongs to the range in which it starts, so none is read twice or skipped.
+
+### C5. Containers not reachable from the host
+
+On this machine the Docker Compose plugin pointed at a missing binary, and
+Colima's port forwarding did not work for any container. Rather than restart
+Colima (which would stop another running cluster), Qdrant runs in embedded
+mode (`QDRANT_PATH`). Costs of that choice:
+
+* one process at a time can open the store, so the demo API and the evaluation
+  runner cannot run together, and the retrieval test fails while the API runs;
+* Qdrant warns that embedded mode is not meant for more than 20,000 points
+  (the index has 100,000). Search still works at this size.
+
+### C6. Qdrant client and server versions
+
+The client library was newer than the pinned server image and reported the
+version mismatch. The server is pinned to 1.20.1 to match.
+
+### C7. DuckDB quirks
+
+Opening the same database file twice in one process with different settings
+fails, so the agents share one read-only `SqlRunner`. DuckDB 2.x also removed
+APIs older examples rely on (`fetch_arrow_table`, `fetchone` on relations).
+
+## Models
+
+### C8. The local model's tool calls arrive as text
+
+Under Ollama, `qwen2.5-coder:7b` often writes its tool calls into the message
+text instead of the tool-call field (finding F1): 86 of the baseline's 119
+calls had to be recovered from text. The later agents ask for SQL in a code
+block instead of using tool calling, which avoids the problem.
+
+### C9. Free hosted model quota
+
+Groq's free tier allows 100 requests a day and 8,000 tokens a minute
+(measured from response headers). A 50-question baseline run needs more than
+a day's requests. The client honours `Retry-After`, treats a long advised
+wait as the daily cap, and stops the run cleanly so it resumes from the cache
+the next day. Status: 23 of 50 questions done.
+
+### C10. Latency of a local 7B model
+
+A combined question (figures plus reviews) takes 3 or more model calls; in the
+demo on 2026-12-21 two such questions took 89 s and 55 s of model and tool
+time on this laptop. Responses are cached, so repeated questions return
+quickly; first answers do not.
+
+## Evaluation and accuracy
+
+### C11. Wrong joins give wrong numbers that nothing flags
+
+The demo's first question, "Which Electronics class had the most store
+returns in 2002?", was answered "dvd/vcr players, with 110,660 returns". The
+query joined `item` on `sr_item_sk = ss_item_sk`, a condition with no item
+column in it, so every return was paired with every item. The reviewer passed
+the answer, correctly: 110,660 was in the query result. It checks the answer
+against the result, not the result itself.
+
+Across the last full run and the conversation run, 4 of the 17 wrong queries
+had this kind of mistake: a returns table joined to its sales table on the
+ticket or order number only, which counts each return once per line of its
+ticket, or a join that pairs every row with every row.
+
+Fix (`src/analyst/tools/sql_check.py`): before a query runs, its joins are
+checked using DuckDB's own parser, so each join is judged with the tables
+actually on its two sides. A query with either mistake is not run; the
+problem is sent back to the model as feedback. Measured on the model's own
+SQL from three earlier runs: it flags 0 of 72 correct queries and 4 of 17
+wrong ones (all of the join cases), and none of the 37 gold queries. The
+schema hint for return tables was also reworded: it used to say only how a
+return "links to its sale", which invited the join.
+
+### C12. Tuning against the questions used to measure
+
+The glossary, and the fixes in C11 and later, were made by looking at
+failures on the same 50 questions used to report accuracy. Gains measured
+on those questions overstate how well the fixes generalise. The planned
+question set expansion includes questions written without looking at the
+glossary or these failures, to measure that.
+
+### C13. Measuring correctly
+
+Several scoring and harness bugs had to be found and fixed before the numbers
+could be trusted:
+
+* a 0.5% numeric tolerance let 5,579 match a gold value of 5,578 (now 1e-6
+  relative, 0.01 absolute);
+* `Decimal` values were compared as text, so 144685.70 did not equal 144685.7;
+* ties at a top-N cut-off made gold answers depend on row order (ranking
+  queries now break ties, and order is not checked within a tie);
+* the commit was recorded at the end of a run, and untracked files marked
+  runs dirty (now recorded at the start, ignoring untracked files);
+* latency included rate-limit waits on live runs and almost nothing on cache
+  replays (now model time plus tool time, the same either way);
+* quota errors were scored as model failures (now the run stops instead).

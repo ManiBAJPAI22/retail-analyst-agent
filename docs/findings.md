@@ -132,3 +132,20 @@ intended meaning; this was the only miss, and the only follow-up whose
 referent appears only in an answer. Not fixed yet: one example is not enough
 to tune against. Worth testing: putting the previous result's key values
 (not just the answer text) into the rewriter's context.
+
+## F6. The 7B retyped a long item ID with one character doubled
+
+**Observed:** 2026-12-21, full agent (commit c35cfb3), `qwen2.5-coder:7b` via
+Ollama, question W24.
+
+The query was right and its result listed five item IDs such as
+`AAAAAAAAGDFAAAAA`. The answer wrote the third as `AAAAAAAAAGDFAAAAA`, with one
+`A` too many. The reviewer flagged the label as missing, and the one rewrite
+it allows repeated the mistake. Same weakness as F4 (a miscopied review ID):
+long, repetitive identifiers are hard for a small model to copy exactly.
+
+Fix: before the review, a token of 10 or more letters and digits that is not
+a result value but is one edit away from exactly one result value is
+replaced with that value, and the repair is recorded in the trace
+(`label_repairs`). Tokens near two values, or further away, are left for the
+reviewer to flag.

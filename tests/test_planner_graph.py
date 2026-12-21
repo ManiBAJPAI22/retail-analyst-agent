@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import duckdb
 import pytest
@@ -81,6 +81,7 @@ def test_fallback_for_a_pure_review_question() -> None:
 
 class FakeSchema:
     item_values = ITEM_VALUES
+    prefixes: ClassVar[dict[str, str]] = {}
 
     def link_values(self, question: str) -> list[str]:
         return [f"'{c}' is a value of item.i_class (in i_category '{k}')."

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import duckdb
 import pytest
@@ -29,6 +29,8 @@ class ScriptedLLM:
 
 
 class FixedSchema:
+    prefixes: ClassVar[dict[str, str]] = {}
+
     def retrieve(self, question: str) -> SchemaContext:
         return SchemaContext(tables=["t"], text="TABLE t\n  n: a number")
 
@@ -68,6 +70,20 @@ def test_error_is_fed_back_and_corrected(sql: SqlRunner) -> None:
     assert a.final is not None and a.final.rows == [[10]]
     assert "missing" in llm.seen[1][-1]["content"]  # the error went back to the model
     assert "TABLE t" in llm.seen[0][0]["content"]  # the schema is in the prompt
+
+
+def test_query_with_a_bad_join_is_sent_back_not_run(sql: SqlRunner) -> None:
+    # The tables do not exist here: had the first query run, its error would be a
+    # catalog error, not the join check's explanation.
+    bad = ("SELECT count(*) FROM store_returns "
+           "JOIN store_sales ON sr_ticket_number = ss_ticket_number")
+    llm = ScriptedLLM([f"```sql\n{bad}\n```", "```sql\nSELECT count(*) FROM t\n```"])
+    a = _analyst(llm, sql).analyze("how many store returns?")
+    assert [r.ok for r in a.attempts] == [False, True]
+    assert a.attempts[0].error is not None and a.attempts[0].error.startswith("Join check: ")
+    feedback = llm.seen[1][-1]["content"]
+    assert feedback.startswith("The query was not run: Join check: ")
+    assert "sr_item_sk = ss_item_sk" in feedback
 
 
 def test_empty_result_triggers_a_retry(sql: SqlRunner) -> None:

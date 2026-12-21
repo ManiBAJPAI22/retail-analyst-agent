@@ -118,7 +118,9 @@ GLOSSARY: list[tuple[tuple[str, ...], str, tuple[str, ...]]] = [
     (("profit",), "Profit = sum of *_net_profit.", ()),
     (("return",),
      "A return record is one row of a *_returns table; count rows to count returns. "
-     "Return amount = sum of *_return_amt. Use the return date (*_returned_date_sk) for the year.",
+     "Return amount = sum of *_return_amt. Use the return date (*_returned_date_sk) for the year. "
+     "To rank or compare by returns (most returns, top reasons or classes for returns), "
+     "count return records; sum *_return_amt only when an amount or value is asked for.",
      ()),
     (("year", "quarter", "month", "2000", "2001", "2002", "1999", "1998"),
      "Dates: join *_date_sk to date_dim.d_date_sk; use d_year, d_qoy (quarter 1-4), d_moy (month 1-12).",

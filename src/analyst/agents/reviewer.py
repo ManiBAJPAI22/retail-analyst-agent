@@ -145,3 +145,42 @@ def strip_invalid_citations(answer: str, invalid: list[str]) -> str:
         answer = re.sub(rf"\s*\[{re.escape(cid)}\]", "", answer)
         answer = answer.replace(cid, "")
     return answer
+
+
+# Opaque identifiers (item IDs such as AAAAAAAAFLDAAAAA): long, no spaces, and
+# easy for a small model to retype with one character dropped or doubled.
+_OPAQUE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]{10,}(?![A-Za-z0-9])")
+
+
+def _one_edit_apart(a: str, b: str) -> bool:
+    """True when b is a with exactly one character inserted, dropped or changed."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) == 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    i = next((k for k in range(len(short)) if short[k] != long_[k]), len(short))
+    return short[i:] == long_[i + 1 :]
+
+
+def repair_copied_labels(answer: str, rows: list[list[Any]] | None) -> tuple[str, list[str]]:
+    """Fix opaque result values the model retyped one character off (finding F6).
+
+    A token is replaced only when it is not itself a result value and exactly
+    one result value is a single edit away; anything less certain is left for
+    the reviewer to flag. Returns the answer and the "wrong -> right" repairs.
+    """
+    labels = {v for row in rows or [] for v in row
+              if isinstance(v, str) and _OPAQUE.fullmatch(v.strip())}
+    if not labels:
+        return answer, []
+    repairs = []
+    for token in dict.fromkeys(_OPAQUE.findall(prose(answer))):
+        if token in labels:
+            continue
+        near = [lab for lab in labels if _one_edit_apart(token, lab)]
+        if len(near) == 1:
+            answer = re.sub(rf"(?<![A-Za-z0-9]){re.escape(token)}(?![A-Za-z0-9])",
+                            near[0], answer)
+            repairs.append(f"{token} -> {near[0]}")
+    return answer, repairs

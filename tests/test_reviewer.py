@@ -8,7 +8,11 @@ import duckdb
 import pytest
 
 from analyst.agents.graph import UNVERIFIED_NOTE, MultiAgent
-from analyst.agents.reviewer import review_answer, strip_invalid_citations
+from analyst.agents.reviewer import (
+    repair_copied_labels,
+    review_answer,
+    strip_invalid_citations,
+)
 from analyst.tools.sql import SqlRunner
 from tests.test_planner_graph import FakeResearcher, FakeSchema, ScriptedLLM, _plan_json
 
@@ -141,3 +145,36 @@ def test_first_answer_prompt_is_identical_with_and_without_reviewer(sql: SqlRunn
     _agent(b, sql).run("q")
     assert a.seen == b.seen
 
+
+
+# --- copy repair for opaque result values (finding F6) ---------------------------------
+
+W24_ROWS = [["AAAAAAAAFLDAAAAA", 154239.13], ["AAAAAAAAKEAAAAAA", 150658.14],
+            ["AAAAAAAAGDFAAAAA", 146688.18]]
+
+
+def test_w24_extra_character_is_repaired() -> None:
+    # The real W24 answer (2026-12-21 full run) doubled an A in the third ID.
+    answer = "3. AAAAAAAAAGDFAAAAA with a revenue of $146,688.18"
+    fixed, repairs = repair_copied_labels(answer, W24_ROWS)
+    assert fixed == "3. AAAAAAAAGDFAAAAA with a revenue of $146,688.18"
+    assert repairs == ["AAAAAAAAAGDFAAAAA -> AAAAAAAAGDFAAAAA"]
+
+
+def test_dropped_and_changed_characters_are_repaired() -> None:
+    fixed, _ = repair_copied_labels("AAAAAAAFLDAAAAA and AAAAAAAAKEAAAAAB", W24_ROWS)
+    assert fixed == "AAAAAAAAFLDAAAAA and AAAAAAAAKEAAAAAA"
+
+
+def test_exact_ambiguous_and_distant_tokens_are_left_alone() -> None:
+    rows = [["AAAAAAAABAAAAAAA", 1], ["AAAAAAAACAAAAAAA", 2]]
+    answer = "AAAAAAAABAAAAAAA, AAAAAAAADAAAAAAA and ZZZZZZZZZZZZZZZZ"
+    # The second token is one edit from both values: ambiguous, so not touched.
+    assert repair_copied_labels(answer, rows) == (answer, [])
+
+
+def test_short_tokens_are_never_touched() -> None:
+    rows = [["televisions", 10], ["portable", 4]]
+    answer = "Televison returns rose; portabel ones fell."
+    assert repair_copied_labels(answer, rows) == (answer, [])
+    assert repair_copied_labels("anything", None) == ("anything", [])
