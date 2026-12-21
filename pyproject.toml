@@ -1,0 +1,77 @@
+[project]
+name = "retail-analyst-agent"
+version = "0.1.0"
+description = "A multi-agent retail analyst over a TPC-DS warehouse and customer reviews, with cited SQL and review evidence."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "MIT" }
+authors = [{ name = "Mani Bajpai" }]
+
+dependencies = [
+    # data + storage
+    "duckdb>=1.1",
+    "pyarrow>=17",
+    "datasets>=3.0",
+    "qdrant-client>=1.12",
+    # retrieval
+    "sentence-transformers>=3.3",
+    # agents + llm
+    "langgraph>=0.2.50",
+    "langchain-core>=0.3",
+    "anthropic>=0.40",
+    "openai>=1.57",
+    # plumbing
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "python-dotenv>=1.0",
+    "rich>=13.9",
+    "typer>=0.15",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+api = ["fastapi>=0.115", "uvicorn>=0.32"]
+ui = ["streamlit>=1.40"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+]
+
+# Loaders and the eval runner live at the repo top level (data/, eval/) and are
+# run as scripts, e.g. `uv run python data/tpcds_load.py`. They are deliberately
+# not console-script entry points, so they are not packaged into the wheel.
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/analyst"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "data", "eval", "training", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["analyst"]
+mypy_path = "src"
+ignore_missing_imports = true
+warn_unused_ignores = true
+no_implicit_optional = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "requires_data: test needs a loaded warehouse or review index (skipped in CI)",
+    "requires_llm: test needs an LLM API key (skipped in CI)",
+]

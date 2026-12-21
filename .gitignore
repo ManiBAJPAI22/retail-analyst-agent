@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Data: never commit warehouses, review dumps, or vector stores
+*.duckdb
+*.duckdb.wal
+data/warehouse/
+data/reviews/
+data/raw/
+qdrant_storage/
+
+# LLM response cache (keep the dir, not the contents)
+.cache/
+!.cache/.gitkeep
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
