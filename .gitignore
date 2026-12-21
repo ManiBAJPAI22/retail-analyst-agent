@@ -30,3 +30,6 @@ data/qdrant_local/
 .DS_Store
 .idea/
 .vscode/
+
+# Eval traces (contain review text); summaries in eval/results/ are committed
+eval/runs/

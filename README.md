@@ -93,7 +93,8 @@ uv run python data/products_load.py       # product titles + category paths
 uv run python data/build_mapping.py       # map products onto TPC-DS classes
 uv run python -m analyst.retrieval.index  # embed + index reviews into Qdrant
 
-uv run python eval/run_eval.py            # run the evaluation set
+uv run python -m eval.build_questions    # compute gold answers
+uv run python -m eval.run_eval           # run the evaluation set
 ```
 
 Developer checks:

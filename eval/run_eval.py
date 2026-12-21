@@ -1,0 +1,162 @@
+"""Run the baseline agent on the evaluation questions and score it.
+
+Writes, per run:
+  eval/runs/<run_id>/traces.jsonl   full traces (gitignored: they contain review text)
+  eval/results/<run_id>.json        scores per question and summary (committed)
+  eval/results/<run_id>.md          summary table (committed)
+
+Each run records the model, the git commit and a hash of the question file, so
+every reported number traces back to the run that produced it. LLM responses are
+cached, so rerunning after a quota stop resumes for free.
+
+    uv run python -m eval.run_eval                         # provider from .env
+    uv run python -m eval.run_eval --provider groq
+    uv run python -m eval.run_eval --ids W01,R01,C02       # a subset
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import typer
+from rich.console import Console
+
+from analyst.agents.baseline import BaselineAgent
+from analyst.config import settings
+from analyst.llm.client import LLMClient
+from eval.scoring import score, summarize
+
+HERE = Path(__file__).parent
+QUESTIONS = HERE / "questions.jsonl"
+console = Console()
+app = typer.Typer(add_completion=False, help=__doc__)
+
+
+def _git_commit() -> str:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
+        return out + ("-dirty" if dirty.stdout.strip() else "")
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def load_questions(ids: str, group: str) -> list[dict[str, Any]]:
+    qs = [json.loads(line) for line in QUESTIONS.read_text().splitlines() if line.strip()]
+    if ids:
+        wanted = {i.strip() for i in ids.split(",")}
+        qs = [q for q in qs if q["id"] in wanted]
+    if group:
+        qs = [q for q in qs if q["group"] == group]
+    return qs
+
+
+def render_markdown(meta: dict[str, Any], summary: dict[str, Any]) -> str:
+    def f(v: Any, pct: bool = True) -> str:
+        if v is None:
+            return "n/a"
+        return f"{100 * v:.1f}%" if pct else f"{v}"
+
+    lines = [
+        f"# Eval run {meta['run_id']}",
+        "",
+        f"- Agent: {meta['agent']}",
+        f"- Model: `{meta['model']}` via {meta['provider']}",
+        f"- Commit: `{meta['commit']}`, questions sha256 `{meta['questions_sha256'][:12]}`",
+        f"- Questions: {meta['questions']}",
+        "",
+        "| Group | Qs | SQL exec acc. | Answer acc. | Used SQL | P@10 | R@10 | Cited | "
+        "Citations valid | Completed | p50 s | p95 s | Recovered calls |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for name, s in summary.items():
+        lines.append(
+            f"| {name} | {s['questions']} | {f(s['sql_exec_accuracy'])} | "
+            f"{f(s['answer_accuracy'])} | {f(s['used_sql_rate'])} | {f(s['precision_at_10'])} | "
+            f"{f(s['recall_at_10'])} | {f(s['cited_any_rate'])} | {f(s['citations_valid_rate'])} | "
+            f"{f(s['completed_rate'])} | {f(s['p50_seconds'], False)} | "
+            f"{f(s['p95_seconds'], False)} | {s['recovered_calls']}/{s['llm_calls']} |"
+        )
+    lines += [
+        "",
+        "Definitions are in `eval/scoring.py`. Review gold sets come from keyword rules",
+        "(`eval/build_questions.py`), so retrieval scores against them are a lower bound.",
+        "Latency is wall time per question on the machine that ran it.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+@app.command()
+def main(
+    provider: str = typer.Option("", help="ollama or groq (default: LLM_PROVIDER in .env)"),
+    ids: str = typer.Option("", help="Comma-separated question IDs to run."),
+    group: str = typer.Option("", help="warehouse, reviews or both."),
+    tag: str = typer.Option("", help="Optional label added to the run id."),
+) -> None:
+    if provider:
+        settings.llm_provider = provider  # type: ignore[assignment]
+    llm = LLMClient.from_settings()
+    questions = load_questions(ids, group)
+    if not questions:
+        raise SystemExit("no questions selected")
+
+    stamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
+    model_slug = llm.model.replace("/", "_").replace(":", "-")
+    run_id = "_".join(p for p in (stamp, "baseline", settings.llm_provider, model_slug, tag) if p)
+    runs_dir = HERE / "runs" / run_id
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    (HERE / "results").mkdir(exist_ok=True)
+
+    agent = BaselineAgent(llm)
+    scores: list[dict[str, Any]] = []
+    started = time.monotonic()
+    with (runs_dir / "traces.jsonl").open("w") as traces:
+        for i, q in enumerate(questions, 1):
+            trace = agent.run(q["question"])
+            last = trace.last_ok_sql
+            last_ok = {"columns": last.columns, "rows": last.rows} if last else None
+            s = score(q, trace.to_dict(), last_ok)
+            scores.append(s)
+            traces.write(json.dumps({"id": q["id"], "trace": trace.to_dict(), "score": s},
+                                    default=str) + "\n")
+            traces.flush()
+            marks = " ".join(
+                f"{k}={'Y' if v else 'n'}" for k, v in s.items()
+                if k in ("sql_correct", "answer_correct", "cited_any") and v is not None
+            )
+            p10 = s.get("precision_at_10")
+            console.print(
+                f"[{i:>2}/{len(questions)}] {q['id']} {trace.stop_reason:<9} {marks}"
+                f"{f' P@10={p10:.2f}' if p10 is not None else ''} ({trace.wall_seconds:.0f}s)"
+            )
+
+    meta = {
+        "run_id": run_id,
+        "agent": "baseline (single agent, no reviewer)",
+        "provider": settings.llm_provider,
+        "model": llm.model,
+        "commit": _git_commit(),
+        "questions": len(questions),
+        "questions_sha256": hashlib.sha256(QUESTIONS.read_bytes()).hexdigest(),
+        "subset": ids or group or "all",
+        "finished_at": datetime.now(tz=UTC).isoformat(),
+        "run_seconds": round(time.monotonic() - started, 1),
+    }
+    summary = summarize(scores)
+    result = {"meta": meta, "summary": summary, "scores": scores}
+    (HERE / "results" / f"{run_id}.json").write_text(json.dumps(result, indent=2, default=str))
+    md = render_markdown(meta, summary)
+    (HERE / "results" / f"{run_id}.md").write_text(md)
+    console.print(md)
+
+
+if __name__ == "__main__":
+    app()
