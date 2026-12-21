@@ -28,9 +28,15 @@ ran and the review IDs it cited.
   (generated locally in DuckDB).
 - **Reviews:** Amazon Reviews 2023 (McAuley Lab), Electronics and
   Home and Kitchen categories for development.
-- A small mapping table links review categories to warehouse item categories.
+- A small mapping table (`data/category_map.csv`) links each product's Amazon
+  category path to a TPC-DS item category and class, for example
+  "Electronics > Home Audio" to Electronics / stereo. TPC-DS is synthetic, so
+  the link is by category, not by product; products whose category has no
+  matching TPC-DS class map at category level only.
 
 No data is committed to the repository; the loaders generate or download it.
+The review sample reads small byte ranges spread across each source file
+instead of downloading the full files (23 GB and 31 GB).
 
 ## Architecture
 
@@ -79,7 +85,9 @@ uv sync                                   # install dependencies
 docker compose up -d postgres qdrant      # backing services
 
 uv run python data/tpcds_load.py          # generate the warehouse (sf 0.1)
-uv run python data/reviews_load.py        # download + sample reviews
+uv run python data/reviews_load.py        # sample 50k reviews per category
+uv run python data/products_load.py       # product titles + category paths
+uv run python data/build_mapping.py       # map products onto TPC-DS classes
 uv run python -m analyst.retrieval.index  # embed + index reviews into Qdrant
 
 uv run python eval/run_eval.py            # run the evaluation set

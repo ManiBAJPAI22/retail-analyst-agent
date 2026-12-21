@@ -1,0 +1,26 @@
+source_category,amazon_path,tpcds_category,tpcds_class,note
+Electronics,,Electronics,,Default for any Electronics review: category level only
+Electronics,"Electronics > Headphones, Earbuds & Accessories",Electronics,audio,
+Electronics,Electronics > Home Audio,Electronics,stereo,
+Electronics,Electronics > Portable Audio & Video,Electronics,portable,
+Electronics,Electronics > Portable Audio & Video > CB & Two-Way Radios,Electronics,wireless,
+Electronics,Electronics > Camera & Photo,Electronics,cameras,
+Electronics,Electronics > Camera & Photo > Video,Electronics,camcorders,
+Electronics,Electronics > Security & Surveillance,Electronics,cameras,
+Electronics,Electronics > Television & Video,Electronics,televisions,Includes TV accessories such as remotes and mounts
+Electronics,Electronics > Television & Video > DVD Players & Recorders,Electronics,dvd/vcr players,
+Electronics,Electronics > Television & Video > Blu-ray Players & Recorders,Electronics,dvd/vcr players,
+Electronics,Electronics > Video Projectors,Electronics,televisions,Closest TPC-DS class for home video displays
+Electronics,Electronics > Computers & Accessories > Monitors,Electronics,monitors,
+Electronics,Electronics > Computers & Accessories > Computer Accessories & Peripherals > Monitor Accessories,Electronics,monitors,
+Electronics,Electronics > Computers & Accessories > Data Storage,Electronics,disk drives,
+Electronics,Electronics > Computers & Accessories > Computer Accessories & Peripherals > Hard Drive Accessories,Electronics,disk drives,
+Electronics,Electronics > Computers & Accessories > Computer Accessories & Peripherals > Memory Cards,Electronics,memory,
+Electronics,Electronics > Computers & Accessories > Computer Accessories & Peripherals > Memory Card Accessories,Electronics,memory,
+Electronics,Electronics > Computers & Accessories > Networking Products,Electronics,wireless,
+Electronics,Electronics > Car & Vehicle Electronics,Electronics,automotive,
+Electronics,Car & Vehicle Electronics,Electronics,automotive,A few products are rooted here instead of under Electronics
+Electronics,"Electronics > GPS, Finders & Accessories",Electronics,automotive,Mostly in-car navigation units
+Electronics,Electronics > Wearable Technology,Electronics,personal,
+Electronics,Electronics > eBook Readers & Accessories,Electronics,personal,
+Home_and_Kitchen,,Home,,Default for any Home and Kitchen review: category level only
