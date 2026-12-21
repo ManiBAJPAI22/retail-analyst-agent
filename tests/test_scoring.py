@@ -162,3 +162,11 @@ def test_decimal_results_compare_as_numbers() -> None:
     gold = [["AAAAAAAAOODAAAAA", 144685.7]]
     agent = [["AAAAAAAAOODAAAAA", Decimal("144685.70")]]
     assert result_matches(["i_item_id", "revenue"], gold, agent, ordered=True)
+
+
+def test_negative_change_may_be_stated_with_a_decrease_word() -> None:
+    # W22: "decreased by 1.69%" is the gold -1.69.
+    assert value_in_answer(-1.69, "Revenue decreased by 1.69% from 2001 to 2002.")
+    assert value_in_answer(-1.69, "Revenue fell 1.69%.")
+    assert value_in_answer(-1.69, "Revenue changed by -1.69%.")
+    assert not value_in_answer(-1.69, "Revenue increased by 1.69%.")  # wrong direction

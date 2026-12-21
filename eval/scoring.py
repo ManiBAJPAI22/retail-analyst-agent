@@ -9,7 +9,9 @@
   final answer (code blocks and inline code are ignored), as a whole word or
   number (numbers may be formatted with commas, a currency sign, or rounded to
   the precision written). Quarters and months must be stated in words or as
-  "Q1"-style labels.
+  "Q1"-style labels. A negative value may be stated unsigned with a decrease
+  word ("decreased by 1.69%"). Known limitation: direction is not checked for
+  positive values, so "decreased by 1.69%" also matches a gold +1.69.
 * **Retrieval:** precision@k (share of the top k retrieved reviews that are in
   the gold set) and recall@k (share of the gold set found in the top k).
 * **Citations:** cited IDs must be among the retrieved ones (none invented).
@@ -122,13 +124,21 @@ def _numbers_in(text: str) -> list[tuple[float, int]]:
     return out
 
 
+_DECREASE = re.compile(
+    r"\b(decreas\w*|declin\w*|fell|fall\w*|dropp?\w*|down|lower|shrank|reduc\w*)\b", re.I
+)
+
+
 def value_in_answer(value: Any, answer: str) -> bool:
     n = _num(value)
     if n is not None and not isinstance(value, str):
+        # A negative change may be stated as "decreased by 1.69%": the sign is in words.
+        targets = [n, -n] if n < 0 and _DECREASE.search(answer) else [n]
         for x, decimals in _numbers_in(answer):
-            # Exact within tolerance, or the gold value rounded to the precision written.
-            if abs(x - n) <= max(ABS_TOL, REL_TOL * abs(n)) or round(n, decimals) == x:
-                return True
+            for t in targets:
+                # Exact within tolerance, or the gold value rounded to the precision written.
+                if abs(x - t) <= max(ABS_TOL, REL_TOL * abs(t)) or round(t, decimals) == x:
+                    return True
         return False
     pattern = r"(?<![A-Za-z0-9])" + re.escape(str(value).strip()) + r"(?![A-Za-z0-9])"
     return re.search(pattern, answer, re.I) is not None
