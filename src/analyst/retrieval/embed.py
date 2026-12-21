@@ -1,7 +1,7 @@
 """Dense and sparse (BM25) text embeddings for the review index.
 
 Dense: a small sentence-transformers model (BAAI/bge-small-en-v1.5 by default),
-run locally on the Apple GPU (MPS), CUDA or CPU, whichever is available. No API
+run locally on a Mac GPU (Metal, MPS), CUDA or CPU, whichever is available. No API
 cost. BGE models expect an instruction prefix on short search queries but not
 on the passages being searched.
 
