@@ -5,9 +5,11 @@
   match some agent column value for value (numbers within 0.01 or float noise), with
   the same number of rows. Extra agent columns are allowed. For questions whose
   order matters (rankings, year-by-year), rows must also be in the gold order.
-* **Answer accuracy:** every gold answer value must appear in the final answer
-  text, as a whole word or number (numbers may be formatted with commas, a
-  currency sign, or rounded to the precision written).
+* **Answer accuracy:** every gold answer value must appear in the prose of the
+  final answer (code blocks and inline code are ignored), as a whole word or
+  number (numbers may be formatted with commas, a currency sign, or rounded to
+  the precision written). Quarters and months must be stated in words or as
+  "Q1"-style labels.
 * **Retrieval:** precision@k (share of the top k retrieved reviews that are in
   the gold set) and recall@k (share of the gold set found in the top k).
 * **Citations:** cited IDs must be among the retrieved ones (none invented).
@@ -131,8 +133,29 @@ def value_in_answer(value: Any, answer: str) -> bool:
     return re.search(pattern, answer, re.I) is not None
 
 
-def answer_correct(values: list[Any], answer: str) -> bool:
-    return bool(values) and all(value_in_answer(v, answer) for v in values)
+_CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+
+
+def prose_of(answer: str) -> str:
+    """The answer without code blocks or inline code: SQL shown is not a stated answer."""
+    return _CODE.sub(" ", answer)
+
+
+def answer_correct(
+    values: list[Any], answer: str, aliases: list[list[str]] | None = None
+) -> bool:
+    """Every gold value is stated in the prose (or one of its accepted wordings is)."""
+    if not values:
+        return False
+    prose = prose_of(answer)
+    for i, v in enumerate(values):
+        accepted = aliases[i] if aliases else None
+        if accepted:
+            if not any(value_in_answer(a, prose) for a in accepted):
+                return False
+        elif not value_in_answer(v, prose):
+            return False
+    return True
 
 
 def precision_recall_at_k(
@@ -160,7 +183,9 @@ def score(
             gold["columns"], gold["rows"], last_ok["rows"] if last_ok else [], question["ordered"]
         )
         s["used_sql"] = last_ok is not None
-        s["answer_correct"] = answer_correct(question["answer_values"], trace["answer"])
+        s["answer_correct"] = answer_correct(
+            question["answer_values"], trace["answer"], question.get("answer_aliases")
+        )
     if "gold_review_ids" in question:
         gold_ids = set(question["gold_review_ids"])
         p, r = precision_recall_at_k(trace["retrieved_ids"], gold_ids)

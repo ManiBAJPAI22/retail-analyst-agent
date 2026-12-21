@@ -10,15 +10,20 @@ runs them against the warehouse and stores what they return:
   count as relevant. Rules are transparent and auditable, but keyword rules
   miss paraphrases, so retrieval scores against them are a lower bound.
 * `answer_keys`: gold-result columns whose values the final answer must state.
+  For quarter and month answers, `alias_kind` lists the accepted wordings
+  ("Q1", "first quarter", "December"), since a bare "1" matches almost anything.
 
-Ranking questions use `top`: the gold query has no LIMIT, and the build fails if
-the N-th and (N+1)-th rows tie on `rank_by`, since the answer would be ambiguous.
+Ranking questions use `top`: the gold query has no LIMIT and breaks ties on the
+label column, so the file is identical on every build. The build fails if the
+N-th and (N+1)-th rows tie on `rank_by` (the set itself would be ambiguous); ties
+inside the top N switch off order checking for that question.
 
     uv run python -m eval.build_questions
 """
 
 from __future__ import annotations
 
+import calendar
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -47,24 +52,24 @@ B = "both"
 
 QUESTIONS: list[dict[str, Any]] = [
     # ---------------------------------------------------------------- warehouse
-    {"id": "W01", "group": W, "question": "How many items were returned to our stores in 2001?",
+    {"id": "W01", "group": W, "question": "How many store return records (returned line items) did we have in 2001?",
      "gold_sql": f"SELECT count(*) AS returns FROM {SR} WHERE d_year = 2001",
      "answer_keys": ["returns"]},
     {"id": "W02", "group": W, "question": "What was our total store sales revenue (net paid) in 2000?",
      "gold_sql": f"SELECT round(sum(ss_net_paid), 2) AS revenue FROM {SS} WHERE d_year = 2000",
      "answer_keys": ["revenue"]},
-    {"id": "W03", "group": W, "question": "Which product category brought in the most store sales revenue in 2001?",
+    {"id": "W03", "group": W, "question": "Which product category brought in the most store sales revenue (net paid) in 2001?",
      "gold_sql": f"SELECT i_category, round(sum(ss_net_paid), 2) AS revenue FROM {SS} "
-                 "WHERE d_year = 2001 AND i_category IS NOT NULL GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2001 AND i_category IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 1, "rank_by": "revenue", "answer_keys": ["i_category"]},
-    {"id": "W04", "group": W, "question": "What were the top 3 Electronics classes by number of store returns in 2002?",
+    {"id": "W04", "group": W, "question": "What were the top 3 Electronics classes by number of store return records in 2002?",
      "gold_sql": f"SELECT i_class, count(*) AS returns FROM {SR} "
-                 "WHERE d_year = 2002 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2002 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 3, "rank_by": "returns", "ordered": True, "answer_keys": ["i_class"]},
-    {"id": "W05", "group": W, "question": "In which quarter of 2001 did we see the most store returns of Electronics?",
+    {"id": "W05", "group": W, "question": "In which quarter of 2001 did we see the most store return records for Electronics?",
      "gold_sql": f"SELECT d_qoy AS quarter, count(*) AS returns FROM {SR} "
-                 "WHERE d_year = 2001 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC",
-     "top": 1, "rank_by": "returns", "answer_keys": ["quarter"]},
+                 "WHERE d_year = 2001 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC, 1",
+     "top": 1, "rank_by": "returns", "answer_keys": ["quarter"], "alias_kind": "quarter"},
     {"id": "W06", "group": W, "question": "Show our total web sales revenue (net paid) for each year from 1999 to 2002.",
      "gold_sql": f"SELECT d_year, round(sum(ws_net_paid), 2) AS revenue FROM {WS} "
                  "WHERE d_year BETWEEN 1999 AND 2002 GROUP BY 1 ORDER BY 1",
@@ -73,11 +78,11 @@ QUESTIONS: list[dict[str, Any]] = [
      "gold_sql": "SELECT count(DISTINCT ss_customer_sk) AS customers FROM store_sales "
                  "JOIN date_dim ON ss_sold_date_sk = d_date_sk WHERE d_year = 2002",
      "answer_keys": ["customers"]},
-    {"id": "W08", "group": W, "question": "Which 5 customer states generated the most web sales revenue in 2001?",
+    {"id": "W08", "group": W, "question": "Which 5 customer states generated the most web sales revenue (net paid) in 2001?",
      "gold_sql": "SELECT ca_state, round(sum(ws_net_paid), 2) AS revenue FROM web_sales "
                  "JOIN date_dim ON ws_sold_date_sk = d_date_sk "
                  "JOIN customer_address ON ws_bill_addr_sk = ca_address_sk "
-                 "WHERE d_year = 2001 AND ca_state IS NOT NULL GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2001 AND ca_state IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 5, "rank_by": "revenue", "ordered": True, "answer_keys": ["ca_state"]},
     {"id": "W09", "group": W, "question": "What was the average store return amount for Home products in 2000?",
      "gold_sql": f"SELECT round(avg(sr_return_amt), 2) AS avg_return_amt FROM {SR} "
@@ -87,26 +92,26 @@ QUESTIONS: list[dict[str, Any]] = [
      "gold_sql": "SELECT count(*) AS line_items FROM catalog_sales JOIN date_dim ON cs_sold_date_sk = d_date_sk "
                  "WHERE d_year = 2001 AND d_qoy = 4",
      "answer_keys": ["line_items"]},
-    {"id": "W11", "group": W, "question": "Which promotion drove the most store sales revenue in 2002?",
+    {"id": "W11", "group": W, "question": "Which promotion drove the most store sales revenue (net paid) in 2002?",
      "gold_sql": "SELECT p_promo_name, round(sum(ss_net_paid), 2) AS revenue FROM store_sales "
                  "JOIN date_dim ON ss_sold_date_sk = d_date_sk JOIN promotion ON ss_promo_sk = p_promo_sk "
-                 "WHERE d_year = 2002 GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2002 GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 1, "rank_by": "revenue", "answer_keys": ["p_promo_name"]},
-    {"id": "W12", "group": W, "question": "Which month of 2002 had the highest store sales revenue?",
+    {"id": "W12", "group": W, "question": "Which month of 2002 had the highest store sales revenue (net paid)?",
      "gold_sql": "SELECT d_moy AS month, round(sum(ss_net_paid), 2) AS revenue FROM store_sales "
-                 "JOIN date_dim ON ss_sold_date_sk = d_date_sk WHERE d_year = 2002 GROUP BY 1 ORDER BY 2 DESC",
-     "top": 1, "rank_by": "revenue", "answer_keys": ["month"]},
+                 "JOIN date_dim ON ss_sold_date_sk = d_date_sk WHERE d_year = 2002 GROUP BY 1 ORDER BY 2 DESC, 1",
+     "top": 1, "rank_by": "revenue", "answer_keys": ["month"], "alias_kind": "month"},
     {"id": "W13", "group": W, "question": "What was the total net loss from store returns of Electronics in 2002?",
      "gold_sql": f"SELECT round(sum(sr_net_loss), 2) AS net_loss FROM {SR} "
                  "WHERE d_year = 2002 AND i_category = 'Electronics'",
      "answer_keys": ["net_loss"]},
-    {"id": "W14", "group": W, "question": "How did the number of Electronics store returns change from 2001 to 2002?",
+    {"id": "W14", "group": W, "question": "How did the number of Electronics store return records change from 2001 to 2002?",
      "gold_sql": f"SELECT d_year, count(*) AS returns FROM {SR} "
                  "WHERE d_year IN (2001, 2002) AND i_category = 'Electronics' GROUP BY 1 ORDER BY 1",
      "ordered": True, "answer_keys": ["returns"]},
     {"id": "W15", "group": W, "question": "Which Home class had the highest total store return amount in 2001?",
      "gold_sql": f"SELECT i_class, round(sum(sr_return_amt), 2) AS return_amt FROM {SR} "
-                 "WHERE d_year = 2001 AND i_category = 'Home' GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2001 AND i_category = 'Home' GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 1, "rank_by": "return_amt", "answer_keys": ["i_class"]},
     {"id": "W16", "group": W, "question": "How many different products do we carry in the Electronics category?",
      "gold_sql": "SELECT count(DISTINCT i_item_id) AS products FROM item WHERE i_category = 'Electronics'",
@@ -114,27 +119,27 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "W17", "group": W, "question": "What were the top 3 reasons customers gave for web returns in 2002?",
      "gold_sql": "SELECT r_reason_desc, count(*) AS returns FROM web_returns "
                  "JOIN date_dim ON wr_returned_date_sk = d_date_sk JOIN reason ON wr_reason_sk = r_reason_sk "
-                 "WHERE d_year = 2002 GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2002 GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 3, "rank_by": "returns", "ordered": True, "answer_keys": ["r_reason_desc"]},
     {"id": "W18", "group": W, "question": "What were the top 3 reasons for store returns of Electronics in 2002?",
      "gold_sql": f"SELECT r_reason_desc, count(*) AS returns FROM {SR} JOIN reason ON sr_reason_sk = r_reason_sk "
-                 "WHERE d_year = 2002 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2002 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 3, "rank_by": "returns", "ordered": True, "answer_keys": ["r_reason_desc"]},
     {"id": "W19", "group": W, "question": "What was the average net profit per store sales line item in 2001?",
      "gold_sql": "SELECT round(avg(ss_net_profit), 2) AS avg_net_profit FROM store_sales "
                  "JOIN date_dim ON ss_sold_date_sk = d_date_sk WHERE d_year = 2001",
      "answer_keys": ["avg_net_profit"]},
-    {"id": "W20", "group": W, "question": "What share of our 2002 web sales revenue came from Electronics, as a percentage?",
+    {"id": "W20", "group": W, "question": "What share of our 2002 web sales revenue (net paid) came from Electronics, as a percentage?",
      "gold_sql": "SELECT round(100.0 * sum(ws_net_paid) FILTER (WHERE i_category = 'Electronics') "
                  f"/ sum(ws_net_paid), 2) AS electronics_pct FROM {WS} WHERE d_year = 2002",
      "answer_keys": ["electronics_pct"]},
-    {"id": "W21", "group": W, "question": "Customers from which state returned the most items to our stores in 2002?",
+    {"id": "W21", "group": W, "question": "Customers from which state had the most store return records in 2002?",
      "gold_sql": "SELECT ca_state, count(*) AS returns FROM store_returns "
                  "JOIN date_dim ON sr_returned_date_sk = d_date_sk JOIN customer ON sr_customer_sk = c_customer_sk "
                  "JOIN customer_address ON c_current_addr_sk = ca_address_sk "
-                 "WHERE d_year = 2002 AND ca_state IS NOT NULL GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2002 AND ca_state IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 1, "rank_by": "returns", "answer_keys": ["ca_state"]},
-    {"id": "W22", "group": W, "question": "By what percentage did total store sales revenue change from 2001 to 2002?",
+    {"id": "W22", "group": W, "question": "By what percentage did total store sales revenue (net paid) change from 2001 to 2002?",
      "gold_sql": "WITH y AS (SELECT d_year, sum(ss_net_paid) AS rev FROM store_sales "
                  "JOIN date_dim ON ss_sold_date_sk = d_date_sk WHERE d_year IN (2001, 2002) GROUP BY 1) "
                  "SELECT round(100.0 * (max(rev) FILTER (WHERE d_year = 2002) - max(rev) FILTER (WHERE d_year = 2001)) "
@@ -144,11 +149,11 @@ QUESTIONS: list[dict[str, Any]] = [
      "gold_sql": "SELECT count(*) AS returns FROM store_returns JOIN date_dim ON sr_returned_date_sk = d_date_sk "
                  "WHERE d_year = 2001 AND sr_return_quantity > 50",
      "answer_keys": ["returns"]},
-    {"id": "W24", "group": W, "question": "Which 5 Electronics products earned the most store sales revenue in 2002?",
+    {"id": "W24", "group": W, "question": "Which 5 Electronics products (item IDs) earned the most store sales revenue (net paid) in 2002?",
      "gold_sql": f"SELECT i_item_id, round(sum(ss_net_paid), 2) AS revenue FROM {SS} "
-                 "WHERE d_year = 2002 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2002 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 5, "rank_by": "revenue", "ordered": True, "answer_keys": ["i_item_id"]},
-    {"id": "W25", "group": W, "question": "What was the store return rate for Electronics in 2002, i.e. returns as a percentage of store sales line items?",
+    {"id": "W25", "group": W, "question": "What was the store return rate for Electronics in 2002, i.e. store return records as a percentage of store sales line items?",
      "gold_sql": f"SELECT round(100.0 * (SELECT count(*) FROM {SR} WHERE d_year = 2002 AND i_category = 'Electronics') "
                  f"/ (SELECT count(*) FROM {SS} WHERE d_year = 2002 AND i_category = 'Electronics'), 2) AS return_rate_pct",
      "answer_keys": ["return_rate_pct"]},
@@ -180,54 +185,67 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "R13", "group": R, "question": "What do happy customers say about the sound of portable speakers?",
      "review_rule": "tpcds_class = 'portable' AND rating >= 4 AND regexp_matches(lower(text), 'sound') AND regexp_matches(lower(text), 'speaker')"},
     # --------------------------------------------------------------------- both
-    {"id": "C01", "group": B, "question": "Which Electronics class had the most store returns in 2002, and what do customers complain about for that class?",
+    {"id": "C01", "group": B, "question": "Which Electronics class had the most store return records in 2002, and what do customers complain about for that class?",
      "gold_sql": f"SELECT i_class, count(*) AS returns FROM {SR} "
-                 "WHERE d_year = 2002 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2002 AND i_category = 'Electronics' GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 1, "rank_by": "returns", "answer_keys": ["i_class"],
      "review_rule": "tpcds_class = 'musical' AND rating <= 2",
      "note": "No reviews map to 'musical'; a correct answer says there is no review evidence for it."},
-    {"id": "C02", "group": B, "question": "How many audio items were returned to our stores in 2002, and what do customers complain about with audio products?",
+    {"id": "C02", "group": B, "question": "How many store return records for audio products did we have in 2002, and what do customers complain about with audio products?",
      "gold_sql": f"SELECT count(*) AS returns FROM {SR} WHERE d_year = 2002 AND i_class = 'audio' AND i_category = 'Electronics'",
      "answer_keys": ["returns"], "review_rule": "tpcds_class = 'audio' AND rating <= 2"},
     {"id": "C03", "group": B, "question": "What was the total store return amount for bedding in 2001, and what do customers dislike about our bedding?",
      "gold_sql": f"SELECT round(sum(sr_return_amt), 2) AS return_amt FROM {SR} WHERE d_year = 2001 AND i_class = 'bedding' AND i_category = 'Home'",
      "answer_keys": ["return_amt"], "review_rule": "tpcds_class = 'bedding' AND rating <= 2"},
-    {"id": "C04", "group": B, "question": "How did television store sales revenue change between 2001 and 2002, and what do customers praise about TVs?",
+    {"id": "C04", "group": B, "question": "How did television store sales revenue (net paid) change between 2001 and 2002, and what do customers praise about TVs?",
      "gold_sql": f"SELECT d_year, round(sum(ss_net_paid), 2) AS revenue FROM {SS} "
                  "WHERE d_year IN (2001, 2002) AND i_class = 'televisions' AND i_category = 'Electronics' GROUP BY 1 ORDER BY 1",
      "ordered": True, "answer_keys": ["revenue"], "review_rule": "tpcds_class = 'televisions' AND rating >= 4"},
-    {"id": "C05", "group": B, "question": "How many camera returns did our stores have in 2002, and what are the main complaints about cameras?",
+    {"id": "C05", "group": B, "question": "How many store return records for cameras did we have in 2002, and what are the main complaints about cameras?",
      "gold_sql": f"SELECT count(*) AS returns FROM {SR} WHERE d_year = 2002 AND i_class = 'cameras' AND i_category = 'Electronics'",
      "answer_keys": ["returns"], "review_rule": "tpcds_class = 'cameras' AND rating <= 2"},
     {"id": "C06", "group": B, "question": "What were the top 3 store return reasons for furniture in 2002, and what do customers complain about in furniture reviews?",
      "gold_sql": f"SELECT r_reason_desc, count(*) AS returns FROM {SR} JOIN reason ON sr_reason_sk = r_reason_sk "
-                 "WHERE d_year = 2002 AND i_class = 'furniture' AND i_category = 'Home' GROUP BY 1 ORDER BY 2 DESC",
+                 "WHERE d_year = 2002 AND i_class = 'furniture' AND i_category = 'Home' GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 3, "rank_by": "returns", "ordered": True, "answer_keys": ["r_reason_desc"],
      "review_rule": "tpcds_class = 'furniture' AND rating <= 2"},
-    {"id": "C07", "group": B, "question": "How many memory products were returned to stores in 2001, and why are customers unhappy with memory cards?",
+    {"id": "C07", "group": B, "question": "How many store return records for memory products did we have in 2001, and why are customers unhappy with memory cards?",
      "gold_sql": f"SELECT count(*) AS returns FROM {SR} WHERE d_year = 2001 AND i_class = 'memory' AND i_category = 'Electronics'",
      "answer_keys": ["returns"], "review_rule": "tpcds_class = 'memory' AND rating <= 2"},
-    {"id": "C08", "group": B, "question": "How did Electronics store returns trend from 1999 to 2002, and what do customers commonly complain about in Electronics?",
+    {"id": "C08", "group": B, "question": "How did the number of Electronics store return records trend from 1999 to 2002, and what do customers commonly complain about in Electronics?",
      "gold_sql": f"SELECT d_year, count(*) AS returns FROM {SR} WHERE d_year BETWEEN 1999 AND 2002 "
                  "AND i_category = 'Electronics' GROUP BY 1 ORDER BY 1",
      "ordered": True, "answer_keys": ["returns"], "review_rule": "tpcds_category = 'Electronics' AND rating <= 2"},
     {"id": "C09", "group": B, "question": "What was the total store return amount for mattresses in 2002, and what complaints do mattress reviews contain?",
      "gold_sql": f"SELECT round(sum(sr_return_amt), 2) AS return_amt FROM {SR} WHERE d_year = 2002 AND i_class = 'mattresses' AND i_category = 'Home'",
      "answer_keys": ["return_amt"], "review_rule": "tpcds_class = 'mattresses' AND rating <= 2"},
-    {"id": "C10", "group": B, "question": "What was our store sales revenue for glassware in 2002, and do customers complain about breakage?",
+    {"id": "C10", "group": B, "question": "What was our store sales revenue (net paid) for glassware in 2002, and do customers complain about breakage?",
      "gold_sql": f"SELECT round(sum(ss_net_paid), 2) AS revenue FROM {SS} WHERE d_year = 2002 AND i_class = 'glassware' AND i_category = 'Home'",
      "answer_keys": ["revenue"],
      "review_rule": "tpcds_class = 'glassware' AND rating <= 2 AND regexp_matches(lower(text), 'broke|broken|chip|crack|shatter')"},
-    {"id": "C11", "group": B, "question": "How many wireless items were returned to stores in 2002, and what connection problems do customers describe?",
+    {"id": "C11", "group": B, "question": "How many store return records for wireless products did we have in 2002, and what connection problems do customers describe?",
      "gold_sql": f"SELECT count(*) AS returns FROM {SR} WHERE d_year = 2002 AND i_class = 'wireless' AND i_category = 'Electronics'",
      "answer_keys": ["returns"],
      "review_rule": "tpcds_class = 'wireless' AND rating <= 2 AND regexp_matches(lower(text), 'drop|disconnect|connect')"},
-    {"id": "C12", "group": B, "question": "Which Home class had the most store returns in 2002, and what do unhappy customers say about it?",
-     "gold_sql": f"SELECT i_class, count(*) AS returns FROM {SR} WHERE d_year = 2002 AND i_category = 'Home' GROUP BY 1 ORDER BY 2 DESC",
+    {"id": "C12", "group": B, "question": "Which Home class had the most store return records in 2002, and what do unhappy customers say about it?",
+     "gold_sql": f"SELECT i_class, count(*) AS returns FROM {SR} WHERE d_year = 2002 AND i_category = 'Home' GROUP BY 1 ORDER BY 2 DESC, 1",
      "top": 1, "rank_by": "returns", "answer_keys": ["i_class"],
      "review_rule": "tpcds_class = '{top_class}' AND rating <= 2",
      "note": "The review rule uses whichever class the gold query finds."},
 ]
+
+
+ORDINALS = {1: "first", 2: "second", 3: "third", 4: "fourth"}
+
+
+def aliases_for(kind: str, value: Any) -> list[str]:
+    """Accepted ways of stating a quarter or month: a bare "1" is too easy to match."""
+    n = int(value)
+    if kind == "quarter":
+        return [f"Q{n}", f"quarter {n}", f"{ORDINALS[n]} quarter"]
+    if kind == "month":
+        return [calendar.month_name[n], f"month {n}"]
+    raise ValueError(kind)
 
 
 def _plain(v: Any) -> Any:
@@ -249,12 +267,17 @@ def build_one(con: duckdb.DuckDBPyConnection, q: dict[str, Any]) -> dict[str, An
             if len(rows) > top and rows[top - 1][i] == rows[top][i]:
                 raise SystemExit(f"{q['id']}: tie at position {top} on {q['rank_by']}; rephrase")
             rows = rows[:top]
+            # Ties inside the top N: the set is defined but their order is not.
+            if any(rows[j][i] == rows[j + 1][i] for j in range(len(rows) - 1)):
+                out["ties_within_top"] = True
         if not rows or all(v is None for v in rows[0]):
             raise SystemExit(f"{q['id']}: gold query returned no data")
         out["gold_result"] = {"columns": cols, "rows": rows}
-        out["ordered"] = bool(q.get("ordered"))
+        out["ordered"] = bool(q.get("ordered")) and not out.get("ties_within_top")
         keys = [cols.index(k) for k in q.get("answer_keys", [])]
         out["answer_values"] = [row[k] for row in rows for k in keys]
+        if kind := q.get("alias_kind"):
+            out["answer_aliases"] = [aliases_for(kind, v) for v in out["answer_values"]]
     if rule := q.get("review_rule"):
         if "{top_class}" in rule:
             rule = rule.format(top_class=out["gold_result"]["rows"][0][0])

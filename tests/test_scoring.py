@@ -128,3 +128,28 @@ def test_question_file_is_well_formed() -> None:
             assert q["gold_result"]["rows"] and q["answer_values"]
         if q["group"] != "warehouse":
             assert "gold_review_ids" in q
+
+
+def test_numbers_inside_sql_do_not_count_as_the_answer() -> None:
+    # The W05 false positive: the only "1" was LIMIT 1 in a proposed query.
+    answer = "Let's try again:\n```sql\nSELECT d_qoy FROM date_dim LIMIT 1\n```"
+    assert not answer_correct([1], answer)
+    assert not answer_correct([1], "Run `SELECT 1` to check.")
+    assert answer_correct([5578], "There were 5578 returns.\n```sql\nSELECT 9\n```")
+
+
+def test_quarter_and_month_need_a_real_wording() -> None:
+    q1 = [["Q1", "quarter 1", "first quarter"]]
+    assert answer_correct([1], "Returns peaked in the first quarter.", q1)
+    assert answer_correct([1], "Q1 had the most returns.", q1)
+    assert not answer_correct([1], "We found 1 quarter with high returns: Q3.", q1)
+    dec = [["December", "month 12"]]
+    assert answer_correct([12], "December had the highest revenue.", dec)
+    assert not answer_correct([12], "Revenue was 12% higher.", dec)
+
+
+def test_questions_with_ties_inside_the_top_n_do_not_enforce_order() -> None:
+    qs = [json.loads(line) for line in QUESTIONS.read_text().splitlines()]
+    tied = [q for q in qs if q.get("ties_within_top")]
+    assert tied, "expected W17 and C06 to have ties inside their top 3"
+    assert all(not q["ordered"] for q in tied)
