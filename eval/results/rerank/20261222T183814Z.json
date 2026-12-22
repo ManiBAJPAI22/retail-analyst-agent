@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "questions": 39,
+    "candidates": 50,
+    "k": 10,
+    "where": "Modal H100",
+    "search": "filtered to the question's product class (gold rule); no rating filter"
+  },
+  "rows": [
+    {
+      "setting": "hybrid search only",
+      "precision_at_10": 0.5179,
+      "precision_at_10_dev": 0.4958,
+      "precision_at_10_heldout": 0.5533,
+      "rerank_seconds_per_question": null
+    },
+    {
+      "setting": "base reranker",
+      "precision_at_10": 0.5308,
+      "precision_at_10_dev": 0.5083,
+      "precision_at_10_heldout": 0.5667,
+      "rerank_seconds_per_question": 0.076
+    },
+    {
+      "setting": "fine-tuned reranker",
+      "precision_at_10": 0.4205,
+      "precision_at_10_dev": 0.4417,
+      "precision_at_10_heldout": 0.3867,
+      "rerank_seconds_per_question": 0.065
+    }
+  ]
+}

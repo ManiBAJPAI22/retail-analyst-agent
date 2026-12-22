@@ -185,14 +185,16 @@ full-precision originals on disk for rescoring.
 | Binary, no rescoring | 0.399 | 1.1 ms / 1.3 ms | 48 MB |
 
 Reranking, measured separately: each review question's top 50 from hybrid
-search over the agents' 100,000 reviews, unfiltered, re-ordered; precision@10
-against the keyword-rule gold sets (39 questions).
+search over the agents' 100,000 reviews, re-ordered; precision@10 against the
+keyword-rule gold sets (39 questions), with search unfiltered and filtered to
+the question's product class as the planner does (the rating filter the
+planner also applies is left off, to measure ranking).
 
-| Reranking | Precision@10 | Time per question (H100) |
-|---|---|---|
-| Hybrid search only | 25.1% | |
-| Base reranker (`bge-reranker-base`) | 25.4% | 0.07 s |
-| Fine-tuned reranker | 20.5% | 0.06 s |
+| Reranking | Precision@10, unfiltered | Precision@10, class filter | Time per question (H100) |
+|---|---|---|---|
+| Hybrid search only | 25.1% | 51.8% | |
+| Base reranker (`bge-reranker-base`) | 25.4% | 53.1% | 0.07 s |
+| Fine-tuned reranker | 20.5% | 42.1% | 0.06 s |
 
 The fine-tuned reranker made ranking worse; why is discussed in
 [docs/challenges.md](docs/challenges.md) C24.

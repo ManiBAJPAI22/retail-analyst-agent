@@ -110,3 +110,20 @@ def reranker(epochs: float = 1.0, batch: int = 16) -> list[dict]:
                               "fine-tuned reranker": out})
     print("RERANK_RESULTS " + json.dumps(rows))  # captured by the local run's log
     return rows
+
+
+@app.function(image=reranker_image, gpu=GPU, volumes={"/vol": volume}, timeout=1800)
+def score_rerankers(
+    candidates_file: str = "/vol/data/rerank_candidates_filtered.json",
+) -> list[dict]:
+    """Score the base and the already fine-tuned reranker on an exported candidates file."""
+    import json
+    from pathlib import Path
+
+    from training.rerank_score import score
+
+    rows = score(json.loads(Path(candidates_file).read_text()),
+                 {"base reranker": "BAAI/bge-reranker-base",
+                  "fine-tuned reranker": "/vol/adapters/reranker-ft"})
+    print("RERANK_RESULTS " + json.dumps(rows))
+    return rows

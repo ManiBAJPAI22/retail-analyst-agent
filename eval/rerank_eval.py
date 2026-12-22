@@ -5,8 +5,9 @@ search over the agents' 100,000-review index returns its top 50, and the top
 10 are taken three ways: in hybrid order, after the base reranker
 (`BAAI/bge-reranker-base`), and after the fine-tuned one
 (training/train_reranker.py). Relevance is the same keyword-rule gold set as
-the end-to-end evaluation, so precision is a lower bound. Search is
-unfiltered here (no planner), to measure ranking alone.
+the end-to-end evaluation, so precision is a lower bound. Search runs
+unfiltered, and filtered to the question's product class as the planner
+would (from the gold rule's class; rating filters are left off).
 
 The candidates are exported once (`export`) so scoring can run where a GPU
 is, on exactly the same lists (training/modal_app.py::reranker); `local`
@@ -19,6 +20,7 @@ scores here.
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,7 @@ from training.rerank_score import score
 
 ROOT = Path(__file__).resolve().parents[1]
 CANDIDATES_FILE = ROOT / "training" / "data" / "rerank_candidates.json"
+FILTERED_FILE = ROOT / "training" / "data" / "rerank_candidates_filtered.json"
 FINE_TUNED = ROOT / "adapters" / "reranker-ft"
 OUT = ROOT / "eval" / "results" / "rerank"
 N_CANDIDATES = 50
@@ -47,14 +50,26 @@ def review_questions() -> list[dict[str, Any]]:
     return out
 
 
-def build_candidates() -> list[dict[str, Any]]:
+def product_filter(rule: str) -> dict[str, str]:
+    """The product class (or category) a gold rule is about, as the planner would filter."""
+    if m := re.search(r"tpcds_class = '([^']+)'", rule):
+        return {"tpcds_class": m.group(1)}
+    if m := re.search(r"tpcds_category = '([^']+)'", rule):
+        return {"tpcds_category": m.group(1)}
+    return {}
+
+
+def build_candidates(filtered: bool = False) -> list[dict[str, Any]]:
+    """Each question's top 50; `filtered` restricts search to the question's product class."""
     from analyst.retrieval.index import passage_text
-    from analyst.retrieval.search import ReviewSearch
+    from analyst.retrieval.search import Filters, ReviewSearch
 
     search = ReviewSearch()
     out = []
     for q in review_questions():
-        hits = search.search(q["question"], k=N_CANDIDATES, candidates=N_CANDIDATES)
+        filters = Filters(**product_filter(q["review_rule"])) if filtered else None
+        hits = search.search(q["question"], k=N_CANDIDATES, candidates=N_CANDIDATES,
+                             filters=filters)
         out.append({"id": q["id"], "set": q["set"], "question": q["question"],
                     "gold": q["gold_review_ids"], "ids": [h.review_id for h in hits],
                     "passages": [passage_text(h.payload.get("title"),
@@ -71,10 +86,11 @@ def write_result(rows: list[dict[str, Any]], meta: dict[str, Any]) -> Path:
 
 
 @app.command()
-def export() -> None:
-    cands = build_candidates()
-    CANDIDATES_FILE.write_text(json.dumps(cands))
-    print(f"{len(cands)} questions -> {CANDIDATES_FILE.relative_to(ROOT)}")
+def export(filtered: bool = typer.Option(False, help="Filter search by product class.")) -> None:
+    cands = build_candidates(filtered)
+    path = FILTERED_FILE if filtered else CANDIDATES_FILE
+    path.write_text(json.dumps(cands))
+    print(f"{len(cands)} questions -> {path.relative_to(ROOT)}")
 
 
 @app.command()

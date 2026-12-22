@@ -344,3 +344,10 @@ reviews on the same topic counted as negatives; the evaluation questions are
 broad and have many relevant reviews. Worth trying next: questions written
 for a topic with several positives, or removing negatives that share the
 question's product class.
+
+Rerun with search filtered to each question's product class, as the planner
+filters: hybrid 51.8%, base reranker 53.1%, fine-tuned 42.1%. The filter
+doubles precision (most of the low unfiltered score was candidates from
+other product classes), and the fine-tuned reranker still loses about ten
+points. The remaining gap to the agent's 82% is mostly the rating filter
+(most gold rules ask for low ratings), left off here on purpose.
