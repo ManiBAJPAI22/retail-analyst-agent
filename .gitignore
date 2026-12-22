@@ -42,3 +42,6 @@ training/data/*.jsonl
 
 # Local tool binaries (Qdrant server)
 .tools/
+
+# Audit log of governed queries (src/analyst/governance)
+data/audit/

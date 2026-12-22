@@ -91,7 +91,10 @@ class SchemaIndex:
     def _load_tables(self) -> dict[str, Table]:
         res = self.sql.run(
             "SELECT table_name, column_name, data_type FROM information_schema.columns "
-            "WHERE table_schema = 'main' ORDER BY table_name, ordinal_position",
+            # Only the warehouse's own tables: governed connections add temp views of the
+            # same names (src/analyst/governance), which must not be listed twice.
+            "WHERE table_schema = 'main' AND table_catalog = current_database() "
+            "ORDER BY table_name, ordinal_position",
             max_rows=100_000,
         )
         if not res.ok or res.truncated:
