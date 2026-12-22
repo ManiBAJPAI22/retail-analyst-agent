@@ -36,6 +36,7 @@ class Review:
     invalid_citations: list[str] = field(default_factory=list)
     unsupported_numbers: list[str] = field(default_factory=list)
     missing_labels: list[str] = field(default_factory=list)
+    denials: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -131,6 +132,10 @@ def review_answer(
         r.unsupported_numbers.append(token)
         r.issues.append(f"states {token}, which is not in the query result or the reviews")
 
+    if (denial := denies_data(text, result_rows)) is not None:
+        r.denials.append(denial)
+        r.issues.append(f'says "{denial}", but the query returned data')
+
     if result_rows and len(result_rows) <= MAX_LABEL_ROWS:
         for row in result_rows:
             for v in row:
@@ -138,6 +143,42 @@ def review_answer(
                     r.missing_labels.append(v)
                     r.issues.append(f"does not name '{v}' from the query result")
     return r
+
+
+# A sentence claiming there was nothing: "had no store return records", "there were
+# none", "zero returns". Sentences about reviews are left alone: "there is no review
+# evidence" is a legitimate answer to a combined question.
+_DENIAL = re.compile(
+    r"\b(?:(?:had|has|have|were|was|is|are|recorded)\s+no\b[^.]*"
+    r"|no\s+(?:\w+\s+){0,3}(?:records?|returns?|sales|data|results?|rows?|orders?|items?)\b"
+    r"|\bnone\b|\bzero\b)",
+    re.I,
+)
+_ABOUT_REVIEWS = re.compile(r"review|customer|complain|praise|feedback|evidence|quote", re.I)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _has_data(rows: list[list[Any]] | None) -> bool:
+    """The result holds something: a text label or a non-zero number."""
+    for row in rows or []:
+        for v in row:
+            if isinstance(v, str) and v.strip():
+                return True
+            if isinstance(v, int | float | Decimal) and not isinstance(v, bool) and v != 0:
+                return True
+    return False
+
+
+def denies_data(text: str, result_rows: list[list[Any]] | None) -> str | None:
+    """The first sentence that says there was no data although the query returned some."""
+    if not _has_data(result_rows):
+        return None
+    for sentence in _SENTENCE.split(text):
+        if _ABOUT_REVIEWS.search(sentence):
+            continue
+        if m := _DENIAL.search(sentence):
+            return " ".join(m.group(0).split())[:80]
+    return None
 
 
 def strip_invalid_citations(answer: str, invalid: list[str]) -> str:

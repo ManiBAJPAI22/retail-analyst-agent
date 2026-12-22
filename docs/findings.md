@@ -187,3 +187,22 @@ other table. Opaque aliases remove the cue that tells the model which
 table a column belongs to. Of 150 questions, correct answers fell from 12
 to 3 with the SQL error rate unchanged. Test next: rewrite the training
 SQL with table-name aliases before training.
+
+## F10. Answers that deny the data the query returned, and a scorer that credited them
+
+**Observed:** 2026-12-23, the live demo (base 7B writing the answer, fine-tuned
+7B writing the SQL, on vLLM), and in four earlier conversation runs (M05.1).
+
+Asked "Which Electronics class had the most store return records in 2002?",
+the SQL was right (musical, 58) but the answer read "Electronics" as a class:
+"The Electronics class had no store return records in 2002 ... the musical
+class had 58 returns, which indicates that the Electronics class had none."
+The reviewer passed it (58 is in the result), and the scorer counted the four
+earlier occurrences as correct, because it only checks that "musical" appears.
+
+Fix: the reviewer now flags a sentence that says there was nothing ("had no
+... records", "none", "zero") when the query returned a label or a non-zero
+number, unless the sentence is about reviews ("there is no review evidence"
+is a legitimate answer). Over all 644 earlier answers with a result, it
+flags 4, all this mistake, and no correct answer. The scorer is unchanged,
+so the conversation runs' M05.1 credit stands as recorded; it is overstated.

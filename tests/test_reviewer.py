@@ -185,3 +185,30 @@ def test_case_only_difference_is_not_a_repair() -> None:
     rows = [["televisions", 52]]
     answer = "Televisions had 52 return records."
     assert repair_copied_labels(answer, rows) == (answer, [])
+
+
+# --- answers that deny data the query returned (the demo, 2026-12-23) ------------------
+
+
+def test_demo_answer_that_denies_the_result_is_flagged() -> None:
+    answer = ("The Electronics class had no store return records in 2002. The query result "
+              "shows that the musical class had 58 returns, which indicates that the "
+              "Electronics class had none based on the provided information.")
+    r = review_answer(answer, "Which Electronics class had the most store return records in 2002?",
+                      [["musical", 58]], {})
+    assert not r.ok and r.denials == ["had no store return records in 2002"]
+
+
+def test_saying_there_are_no_reviews_is_not_a_denial() -> None:
+    answer = "musical had 58 returns. There is no review evidence about complaints for it."
+    assert review_answer(answer, "q", [["musical", 58]], {}).denials == []
+
+
+def test_no_returns_is_fine_when_the_result_is_zero() -> None:
+    assert review_answer("There were no catalog returns of tables in 2001.", "q",
+                         [[0]], {}).ok
+
+
+def test_correct_answer_is_not_flagged() -> None:
+    answer = "The Electronics class with the most store returns in 2002 was musical, with 58."
+    assert review_answer(answer, "q", [["musical", 58]], {}).ok
