@@ -17,7 +17,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: uv sync
+        run: uv sync --extra api --extra ui  # the API and UI are tested and type-checked too
 
       - name: Lint
         run: uv run ruff check .
