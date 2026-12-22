@@ -45,3 +45,5 @@ training/data/*.jsonl
 
 # Audit log of governed queries (src/analyst/governance)
 data/audit/
+data/qdrant_server/
+.qdrant-initialized
