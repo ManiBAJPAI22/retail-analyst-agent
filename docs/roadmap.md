@@ -51,7 +51,7 @@ replaced by a free route, or dropped and noted.
 - [x] Audit log: every question, SQL, role, row count and timing appended to a local log
 - [x] Evaluation in CI: generate a tiny TPC-DS warehouse in the workflow (DuckDB `dsdgen`, seconds), replay cached model responses, fail the build on a drop in accuracy
 - [x] CI actions moved off the deprecated Node 20 versions
-- [ ] Public demo: a Hugging Face Space (free CPU) running the API and UI, with the hosted model on Groq's free tier; asked about before publishing
+- [x] Public demo: API and UI on Modal (Hugging Face now charges for Docker Spaces on its free tier), model on a capped L4 via vLLM, warehouse questions only; free static landing page on Hugging Face
 
 ## Week 6: wrap-up
 

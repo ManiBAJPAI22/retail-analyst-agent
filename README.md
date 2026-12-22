@@ -14,6 +14,11 @@ cited. Everything runs on a local open model.
 > project's own evaluation runs, each linked to its report. Empty cells mean
 > "not measured yet", never an estimate.
 
+**Live demo:** [manibajpai22--retail-demo-web.us-east.modal.run](https://manibajpai22--retail-demo-web.us-east.modal.run)
+(warehouse questions only, 15 a day; the first answer after a pause takes a few
+minutes while the model's GPU wakes up) · landing page on
+[Hugging Face](https://huggingface.co/spaces/chippmonk/retail-analyst-agent).
+
 ## What it does
 
 - **Planner** reads the question and decides what it needs: warehouse
