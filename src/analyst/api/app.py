@@ -132,6 +132,42 @@ def to_response(session_id: str, trace: Trace, role: str = "analyst") -> AskResp
 AgentFor = Callable[[str, str], Agent]  # (role, user) -> the agent to answer with
 
 
+class DailyCounter:
+    """Questions asked per UTC day, for the hosted demo's cap. Kept in memory."""
+
+    def __init__(self) -> None:
+        self._counts: dict[str, int] = {}
+
+    def get(self, day: str) -> int:
+        return self._counts.get(day, 0)
+
+    def increment(self, day: str) -> None:
+        if day not in self._counts:  # a new day: forget the old ones
+            self._counts.clear()
+        self._counts[day] = self._counts.get(day, 0) + 1
+
+
+class ModalDictCounter(DailyCounter):
+    """The same count kept in a Modal Dict, so it survives the app sleeping and restarting
+    (an in-memory count would reset and let the cap be bypassed by waiting)."""
+
+    def __init__(self, name: str) -> None:
+        import modal  # only on Modal (deploy/modal_demo.py)
+
+        self._dict = modal.Dict.from_name(name, create_if_missing=True)
+
+    def get(self, day: str) -> int:
+        return int(self._dict.get(day, 0))
+
+    def increment(self, day: str) -> None:
+        self._dict[day] = self.get(day) + 1  # one container at most, so no race
+
+
+def make_counter() -> DailyCounter:
+    return ModalDictCounter(settings.demo_counter_dict) if settings.demo_counter_dict \
+        else DailyCounter()
+
+
 def default_build() -> tuple[AgentFor, LLMClient]:
     """One agent per role, each on its own governed SQL connection.
 
@@ -174,7 +210,7 @@ def create_app(build: Callable[[], tuple[AgentFor, LLMClient]] = default_build) 
     sessions: OrderedDict[str, ConversationAgent] = OrderedDict()
     session_roles: dict[str, str] = {}
     lock = threading.Lock()
-    asked_today: dict[str, int] = {}  # UTC date -> questions asked (the hosted demo's cap)
+    counter = make_counter()  # questions per UTC day (the hosted demo's cap)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -200,13 +236,10 @@ def create_app(build: Callable[[], tuple[AgentFor, LLMClient]] = default_build) 
         with lock:
             if cap := settings.demo_daily_questions:
                 today = datetime.now(tz=UTC).date().isoformat()
-                if today not in asked_today:  # a new day: forget the old count
-                    asked_today.clear()
-                    asked_today[today] = 0
-                if asked_today[today] >= cap:
+                if counter.get(today) >= cap:
                     raise HTTPException(429, f"the demo's daily limit of {cap} questions is "
                                              "reached; it resets at midnight UTC")
-                asked_today[today] += 1
+                counter.increment(today)
             sid = req.session_id or uuid.uuid4().hex
             if session_roles.get(sid, req.role) != req.role:
                 # Memory must not carry what one role saw into another role's answers.

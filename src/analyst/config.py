@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     # a cap on questions per UTC day so public visitors cannot run up GPU cost (0: none).
     reviews_enabled: bool = True
     demo_daily_questions: int = 0
+    demo_counter_dict: str = ""  # a Modal Dict name to keep the count across restarts
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"

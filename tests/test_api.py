@@ -142,3 +142,13 @@ def test_daily_question_cap(monkeypatch: Any) -> None:
                  for i in range(3)]
         last = c.post("/ask", json={"question": "Top returned class?"})
     assert codes == [200, 200, 429] and "daily limit of 2" in last.json()["detail"]
+
+
+def test_daily_counter_forgets_old_days() -> None:
+    from analyst.api.app import DailyCounter
+
+    c = DailyCounter()
+    c.increment("2026-12-22")
+    c.increment("2026-12-22")
+    c.increment("2026-12-23")
+    assert (c.get("2026-12-22"), c.get("2026-12-23")) == (0, 1)
