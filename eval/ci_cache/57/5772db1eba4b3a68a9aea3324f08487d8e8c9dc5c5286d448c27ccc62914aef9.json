@@ -1,0 +1,1 @@
+{"content": "Our total web sales revenue (net paid) for each year from 1999 to 2002 was as follows:\n1999: $31,836,982.04\n2000: $32,677,436.63\n2001: $32,124,270.58\n2002: $32,990,286.57", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 191, "output_tokens": 108}, "model": "qwen2.5-coder:7b", "latency_s": 5.915}

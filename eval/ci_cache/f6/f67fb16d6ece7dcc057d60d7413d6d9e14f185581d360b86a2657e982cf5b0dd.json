@@ -1,0 +1,1 @@
+{"content": "```sql\nSELECT COUNT(*) \nFROM store_returns \nJOIN date_dim ON store_returns.sr_returned_date_sk = date_dim.d_date_sk \nWHERE date_dim.d_year = 2001 AND store_returns.sr_return_quantity > 50;\n```", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 1585, "output_tokens": 55}, "model": "qwen2.5-coder:7b", "latency_s": 4.593}

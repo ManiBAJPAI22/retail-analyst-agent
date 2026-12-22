@@ -49,8 +49,8 @@ replaced by a free route, or dropped and noted.
 - [x] Row-level access: roles whose queries only see their allowed rows (for example a state), enforced in the SQL layer, with tests
 - [x] Masking: customer names, emails and addresses masked in results unless the role may see them
 - [x] Audit log: every question, SQL, role, row count and timing appended to a local log
-- [ ] Evaluation in CI: generate a tiny TPC-DS warehouse in the workflow (DuckDB `dsdgen`, seconds), replay cached model responses, fail the build on a drop in accuracy
-- [ ] CI actions moved off the deprecated Node 20 versions
+- [x] Evaluation in CI: generate a tiny TPC-DS warehouse in the workflow (DuckDB `dsdgen`, seconds), replay cached model responses, fail the build on a drop in accuracy
+- [x] CI actions moved off the deprecated Node 20 versions
 - [ ] Public demo: a Hugging Face Space (free CPU) running the API and UI, with the hosted model on Groq's free tier; asked about before publishing
 
 ## Week 6: wrap-up

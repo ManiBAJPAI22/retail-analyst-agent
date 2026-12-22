@@ -12,6 +12,7 @@ the term-frequency part and the index never needs global statistics at write tim
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -31,6 +32,8 @@ SPARSE_MODEL = "Qdrant/bm25"
 
 
 def best_device() -> str:
+    if forced := os.environ.get("EMBED_DEVICE"):  # e.g. "cpu", to reproduce CI exactly
+        return forced
     if torch.backends.mps.is_available():
         return "mps"
     if torch.cuda.is_available():

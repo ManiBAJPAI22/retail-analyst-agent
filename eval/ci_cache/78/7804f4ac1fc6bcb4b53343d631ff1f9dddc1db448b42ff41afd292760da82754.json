@@ -1,0 +1,1 @@
+{"content": "```sql\nSELECT COUNT(ws_item_sk)\nFROM web_sales\nJOIN item ON ws_item_sk = i_item_sk\nJOIN date_dim ON ws_sold_date_sk = d_date_sk\nWHERE i_category = 'Women' AND d_year = 2000;\n```", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 2114, "output_tokens": 56}, "model": "qwen2.5-coder:7b", "latency_s": 17.927}

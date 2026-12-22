@@ -1,0 +1,1 @@
+{"content": "We had 5578 store return records (returned line items) in 2001.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 117, "output_tokens": 23}, "model": "qwen2.5-coder:7b", "latency_s": 1.578}

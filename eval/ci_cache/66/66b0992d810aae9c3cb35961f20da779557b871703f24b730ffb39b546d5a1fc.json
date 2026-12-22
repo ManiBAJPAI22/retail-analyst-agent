@@ -1,0 +1,1 @@
+{"content": "3742 distinct customers bought something in our stores in 2002.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 114, "output_tokens": 19}, "model": "qwen2.5-coder:7b", "latency_s": 1.237}

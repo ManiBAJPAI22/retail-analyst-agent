@@ -9,10 +9,10 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v10
         with:
           python-version: "3.12"
 
@@ -26,7 +26,15 @@ jobs:
         run: uv run mypy
 
       - name: Unit tests
-        # Tests marked requires_data / requires_llm are skipped: no warehouse,
-        # review index or API key in CI. The evaluation subset is wired into CI
-        # in week 5, once the data fixtures and cached responses are in place.
+        # Tests marked requires_data / requires_llm need the review index or a model,
+        # which CI does not have; the evaluation step below covers the warehouse.
         run: uv run pytest -m "not requires_data and not requires_llm"
+
+      - name: Generate the warehouse
+        # DuckDB's TPC-DS generator is deterministic and takes a few seconds.
+        run: uv run python data/tpcds_load.py
+
+      - name: Evaluation (recorded model responses, no model or network calls)
+        # Fails if any prompt changed (a model call would be needed) or accuracy
+        # drops below eval/ci_expected.json. See eval/ci_eval.py.
+        run: uv run python -m eval.ci_eval

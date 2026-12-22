@@ -1,0 +1,1 @@
+{"content": "```sql\nSELECT COUNT(*) AS catalog_returns_2000\nFROM catalog_returns\nJOIN date_dim ON catalog_returns.cr_returned_date_sk = date_dim.d_date_sk\nWHERE date_dim.d_year = 2000;\n```", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 1758, "output_tokens": 51}, "model": "qwen2.5-coder:7b", "latency_s": 15.628}

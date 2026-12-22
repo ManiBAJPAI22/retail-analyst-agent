@@ -1,0 +1,1 @@
+{"content": "```sql\nSELECT d_day_name\nFROM store_sales\nJOIN date_dim ON store_sales.ss_sold_date_sk = date_dim.d_date_sk\nWHERE d_year = 2002\nGROUP BY d_day_name\nORDER BY COUNT(*) DESC\nLIMIT 1;\n```", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 2085, "output_tokens": 57}, "model": "qwen2.5-coder:7b", "latency_s": 15.131}

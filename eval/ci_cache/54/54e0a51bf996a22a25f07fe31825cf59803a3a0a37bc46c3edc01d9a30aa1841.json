@@ -1,0 +1,1 @@
+{"content": "```sql\nSELECT COUNT(DISTINCT ws_bill_customer_sk) AS distinct_customers\nFROM web_sales\nJOIN date_dim ON ws_sold_date_sk = d_date_sk\nWHERE d_year = 2000;\n```", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 1520, "output_tokens": 47}, "model": "qwen2.5-coder:7b", "latency_s": 10.537}

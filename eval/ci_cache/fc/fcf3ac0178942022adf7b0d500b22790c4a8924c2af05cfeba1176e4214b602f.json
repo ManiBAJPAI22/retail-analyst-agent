@@ -1,0 +1,1 @@
+{"content": "```sql\nSELECT SUM(cs_net_profit) AS total_profit\nFROM catalog_sales\nJOIN item ON cs_item_sk = i_item_sk\nJOIN date_dim ON cs_sold_date_sk = d_date_sk\nWHERE i_category = 'Jewelry' AND d_year = 2002;\n```", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 1979, "output_tokens": 62}, "model": "qwen2.5-coder:7b", "latency_s": 15.525}

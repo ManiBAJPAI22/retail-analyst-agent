@@ -1,0 +1,1 @@
+{"content": "Conventional childr had the most units on hand with 416540 units.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 134, "output_tokens": 21}, "model": "qwen2.5-coder:7b", "latency_s": 1.723}

@@ -1,0 +1,1 @@
+{"content": "10.05%", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 131, "output_tokens": 7}, "model": "qwen2.5-coder:7b", "latency_s": 0.839}

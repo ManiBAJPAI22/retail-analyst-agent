@@ -1,0 +1,1 @@
+{"content": "Our total store sales revenue (net paid) in 2000 was $93,111,654.81.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 125, "output_tokens": 32}, "model": "qwen2.5-coder:7b", "latency_s": 1.733}

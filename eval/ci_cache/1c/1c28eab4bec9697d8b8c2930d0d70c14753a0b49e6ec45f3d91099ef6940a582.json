@@ -1,0 +1,1 @@
+{"content": "The average net profit per store sales line item in 2001 was -830.07.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 130, "output_tokens": 25}, "model": "qwen2.5-coder:7b", "latency_s": 1.578}

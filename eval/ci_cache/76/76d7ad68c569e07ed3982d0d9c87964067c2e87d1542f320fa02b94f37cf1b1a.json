@@ -1,0 +1,1 @@
+{"content": "849 store returns in 2001 involved a return quantity above 50 units.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 116, "output_tokens": 22}, "model": "qwen2.5-coder:7b", "latency_s": 1.318}

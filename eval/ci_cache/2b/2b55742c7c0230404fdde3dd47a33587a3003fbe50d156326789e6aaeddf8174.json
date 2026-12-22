@@ -1,0 +1,1 @@
+{"content": "There were 1709 web sales line items of Women's products in 2000.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 118, "output_tokens": 23}, "model": "qwen2.5-coder:7b", "latency_s": 1.897}

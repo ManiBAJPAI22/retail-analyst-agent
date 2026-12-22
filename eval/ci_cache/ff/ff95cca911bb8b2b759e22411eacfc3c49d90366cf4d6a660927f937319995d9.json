@@ -1,0 +1,1 @@
+{"content": "In the first quarter of 2001, we saw 222 store return records for Electronics.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 121, "output_tokens": 24}, "model": "qwen2.5-coder:7b", "latency_s": 1.428}

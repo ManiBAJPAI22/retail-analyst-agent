@@ -1,0 +1,1 @@
+{"content": "In the fourth quarter of 2002, web revenue was highest at $14,873,100.03.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 124, "output_tokens": 32}, "model": "qwen2.5-coder:7b", "latency_s": 2.12}

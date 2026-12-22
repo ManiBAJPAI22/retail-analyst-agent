@@ -1,0 +1,1 @@
+{"content": "The Home class with the highest total store return amount in 2001 was bedding with a total return amount of 63493.15.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 124, "output_tokens": 35}, "model": "qwen2.5-coder:7b", "latency_s": 1.952}

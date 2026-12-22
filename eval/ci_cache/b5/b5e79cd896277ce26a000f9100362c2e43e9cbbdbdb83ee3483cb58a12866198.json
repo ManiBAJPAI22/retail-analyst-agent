@@ -1,0 +1,1 @@
+{"content": "Total store sales revenue (net paid) decreased by 1.69% from 2001 to 2002.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 140, "output_tokens": 30}, "model": "qwen2.5-coder:7b", "latency_s": 1.77}
