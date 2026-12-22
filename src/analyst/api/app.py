@@ -23,6 +23,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from analyst.agents.baseline import Trace
+from analyst.agents.cache import AnswerCache
 from analyst.agents.memory import Agent, ConversationAgent
 from analyst.governance.policy import ROLES
 from analyst.llm.client import LLMClient, QuotaExhausted
@@ -82,6 +83,7 @@ class AskResponse(BaseModel):
     cached_calls: int
     latency_seconds: float  # model time plus tool time
     wall_seconds: float
+    from_cache: bool  # answered from the answer cache (src/analyst/agents/cache.py)
 
 
 def to_response(session_id: str, trace: Trace, role: str = "analyst") -> AskResponse:
@@ -121,6 +123,7 @@ def to_response(session_id: str, trace: Trace, role: str = "analyst") -> AskResp
         cached_calls=trace.cached_calls,
         latency_seconds=round(trace.latency_seconds, 2),
         wall_seconds=round(trace.wall_seconds, 2),
+        from_cache=trace.notes.get("answer_cache") == "hit",
     )
 
 
@@ -143,16 +146,17 @@ def default_build() -> tuple[AgentFor, LLMClient]:
     setup_tracing("retail-analyst-api")
     llm = LLMClient.from_settings()
     schema, researcher = SchemaIndex(SqlRunner()), Researcher()
-    agents: dict[str, tuple[MultiAgent, GovernedSqlRunner]] = {}
+    agents: dict[str, tuple[AnswerCache, GovernedSqlRunner]] = {}
 
     def agent_for(role: str, user: str) -> Agent:
         if role not in agents:
             runner = GovernedSqlRunner(ROLES[role])
-            agents[role] = (MultiAgent(llm, sql=runner, schema=schema, researcher=researcher,
-                                       reviewer=True), runner)
-        agent, runner = agents[role]
+            multi = MultiAgent(llm, sql=runner, schema=schema, researcher=researcher,
+                               reviewer=True)
+            agents[role] = (AnswerCache(multi), runner)  # one cache per role
+        cached, runner = agents[role]
         runner.user = user  # requests are answered one at a time (see the lock below)
-        return agent
+        return cached
 
     return agent_for, llm
 
