@@ -223,6 +223,7 @@ class LLMClient:
         tools: list[Tool] | None = None,
         temperature: float = 0.0,
         max_tokens: int = 2048,
+        reasoning_effort: str | None = None,
     ) -> ChatResult:
         request: dict[str, Any] = {
             "model": self.model,
@@ -230,6 +231,10 @@ class LLMClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        if reasoning_effort is not None:
+            # For reasoning models (gpt-oss): hidden reasoning counts against max_tokens.
+            # Only sent when set, so the cache keys of all other requests are unchanged.
+            request["reasoning_effort"] = reasoning_effort
         if tools:
             request["tools"] = tools
         key = DiskCache.key({"base_url": self.base_url, **request})

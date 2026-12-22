@@ -196,3 +196,16 @@ def test_non_transient_errors_are_not_retried() -> None:
     with pytest.raises(ValueError):
         client.chat([{"role": "user", "content": "q"}])
     assert backend.attempts == 1
+
+
+def test_reasoning_effort_is_sent_only_when_set_and_keys_the_cache(tmp_path: Path) -> None:
+    client, backend = _client(tmp_path, [_reply("a"), _reply("b")])
+    msgs = [{"role": "user", "content": "hi"}]
+    client.chat(msgs)  # type: ignore[arg-type]
+    client.chat(msgs, reasoning_effort="low")  # type: ignore[arg-type]
+    assert "reasoning_effort" not in backend.requests[0]
+    assert backend.requests[1]["reasoning_effort"] == "low"
+    # Different requests, different cache entries; repeats replay without a call.
+    assert client.chat(msgs).content == "a"  # type: ignore[arg-type]
+    assert client.chat(msgs, reasoning_effort="low").content == "b"  # type: ignore[arg-type]
+    assert len(backend.requests) == 2
