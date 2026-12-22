@@ -224,3 +224,40 @@ strict scores unchanged:
 | Full system, dev | 86.5% | 86.5% | 91.9% | 89.2% |
 | Baseline, held-out | 15.6% | 25.0% | 21.9% | 25.0% |
 | Full system, held-out | 81.2% | 81.2% | 90.6% | 87.5% |
+
+### C19. A validation loss that measures nothing
+
+The LoRA run ended with validation loss 0.00006 and 100% token accuracy.
+The validation pairs are TPC-DS template questions with different values
+than the training pairs, so the model only had to learn the templates; the
+number says nothing about new questions. Generalisation is measured instead
+on the separately written held-out questions and on BIRD databases the
+model never saw (C20).
+
+### C20. Fine-tuning helped on our warehouse and hurt on unseen databases
+
+LoRA on Qwen2.5-Coder-7B-Instruct, 1 epoch on 13,259 examples (4,515
+TPC-DS, 8,954 BIRD train), 55.7 minutes on one H100 on Modal, about $4.
+Measured with vLLM 0.35 on the same GPU, one query per question, no
+retries:
+
+| Model | TPC-DS (69) | of which held-out (32) | BIRD mini-dev sample (150) |
+|---|---|---|---|
+| Base 7B | 68.1% | 71.9% | 8.0% |
+| Fine-tuned 7B | 75.4% | 84.4% | 2.0% |
+
+The TPC-DS gain holds on the held-out questions, which were written apart
+from the training templates (though after their failures were seen; see
+the caveat in training/build_sql_dataset.py). On BIRD the fine-tuned model
+writes BIRD-train's style (T1/T2 aliases, INNER JOIN) but often binds a
+column to the wrong alias: correct answers fell from 12 to 3 while SQL
+errors stayed level (38 and 37). Possible causes, not yet tested: noisy
+gold SQL in BIRD train, and conventions that differ from the 2025 revision
+of mini-dev used for testing. The plan's rule applies: publish the result,
+and route unfamiliar databases to a model that does better there.
+
+Also: the script that stopped the vLLM server after measuring printed
+"server stopped", but `modal app stop` had asked for confirmation that a
+script cannot give, and the GPU kept running until it was stopped by hand
+a few minutes later. The command now passes `--yes`, and the app list is
+checked after stopping.

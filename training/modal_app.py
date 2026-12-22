@@ -18,7 +18,8 @@ base model is downloaded once.
     # 3. serve the base model ("base") and the adapter ("sql") with vLLM;
     #    needs a Modal secret `vllm-key` holding VLLM_API_KEY (same value in .env)
     modal deploy training/modal_app.py      # prints the URL of `serve`
-    modal app stop retail-sql               # stop billing when done
+    modal app stop retail-sql --yes         # stop billing when done (--yes: no prompt,
+                                            # which a script cannot answer)
 
 Training and serving use separate images: the trainer pins the versions the
 laptop check ran with; vLLM pins its own torch and transformers.

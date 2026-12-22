@@ -173,3 +173,17 @@ one rewrite repeated it. Not fixed: found on the held-out set, which is not
 used for tuning. A fix to test on the dev set: name the unit in the result
 column (`pct_change`) and tell the answer step that columns named `pct`
 are already percentages.
+
+## F9. After fine-tuning, the 7B bound columns to the wrong table alias on new databases
+
+**Observed:** 2026-12-22, LoRA adapter `sql-lora` (1 epoch), BIRD mini-dev
+sample, served by vLLM.
+
+The base model wrote BIRD queries with descriptive aliases (`frpm f`,
+`schools s`). After fine-tuning on BIRD train, whose gold SQL uses `T1`,
+`T2`, it switched to that style, and often attached a column to the wrong
+one: `T2.District` for a column of `T1`, `T2.hero_id` for a column of the
+other table. Opaque aliases remove the cue that tells the model which
+table a column belongs to. Of 150 questions, correct answers fell from 12
+to 3 with the SQL error rate unchanged. Test next: rewrite the training
+SQL with table-name aliases before training.
