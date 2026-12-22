@@ -171,10 +171,12 @@ def main(
     base_url: str = typer.Option("", help="Any OpenAI-compatible endpoint, e.g. vLLM."),
     label: str = typer.Option("", help="Name for the model in reports (default: model)."),
     limit: int = typer.Option(0, help="Only the first N questions (0: all)."),
+    concurrency: int = typer.Option(1, help="Questions in flight at once (throughput runs)."),
+    no_cache: bool = typer.Option(False, help="Always call the model (needed to time it)."),
 ) -> None:
     url, key, model_name = endpoint(provider, base_url, model)
     llm = LLMClient(base_url=url, api_key=key, model=model_name,
-                    cache=DiskCache(settings.resolved_cache_dir()))
+                    cache=None if no_cache else DiskCache(settings.resolved_cache_dir()))
     items = tpcds_items() if suite == "tpcds" else bird_items()
     if limit:
         items = items[:limit]
@@ -185,9 +187,18 @@ def main(
     commit = _git_commit()
     rows: list[dict[str, Any]] = []
     stopped = None
+    replies: dict[str, Any] = {}
+    wall_started = time.monotonic()
+    if concurrency > 1:  # all model calls first, in parallel; scoring after, in order
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            got = pool.map(lambda it: llm.chat(it["messages"], max_tokens=1024), items)
+            replies = {it["id"]: r for it, r in zip(items, got, strict=True)}
+    wall_seconds = time.monotonic() - wall_started
     for i, item in enumerate(items, 1):
         try:
-            reply = llm.chat(item["messages"], max_tokens=1024)  # type: ignore[arg-type]
+            reply = replies.get(item["id"]) or llm.chat(item["messages"], max_tokens=1024)  # type: ignore[arg-type]
         except QuotaExhausted as e:
             stopped = f"quota at {item['id']} ({i - 1} of {len(items)} done): {e}"
             break
@@ -218,6 +229,9 @@ def main(
         "mean_input_tokens": round(statistics.mean(r["input_tokens"] for r in rows)),
         "mean_output_tokens": round(statistics.mean(r["output_tokens"] for r in rows)),
     }
+    if concurrency > 1:  # throughput: model time for the whole set, all in flight together
+        summary.update({"concurrency": concurrency, "wall_seconds_all": round(wall_seconds, 2),
+                        "seconds_per_query": round(wall_seconds / len(rows), 4)})
     meta = {"suite": suite, "model": model_name, "label": label or model_name, "base_url": url,
             "commit": commit, "run_at": datetime.now(tz=UTC).isoformat(), "items": len(items)}
     OUT.mkdir(parents=True, exist_ok=True)

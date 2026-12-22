@@ -8,9 +8,10 @@ stated with its source):
   million output tokens (console.groq.com models page and changelog; an older
   Groq page lists $0.33 / $0.71). Output tokens include the model's hidden
   reasoning, which is billed.
-* vLLM on a Modal H100: $0.001192 per GPU-second (modal.com/pricing). Queries
-  were sent one at a time, so seconds per query times the rate is an upper
-  bound: vLLM batches concurrent requests on the same GPU.
+* vLLM on a Modal H100: $0.001192 per GPU-second (modal.com/pricing), times
+  the GPU seconds per query measured with 16 queries in flight (a `-c16`
+  throughput run), since vLLM batches concurrent requests. Without such a run
+  the figure is the sequential upper bound, marked "≤".
 * Ollama on this laptop: no API or GPU cost.
 
     uv run python -m eval.report_sql_models
@@ -47,8 +48,11 @@ def cost_per_1000(run: dict[str, Any]) -> str:
             / len(rows) / 1e6
         return f"${1000 * per_query:.2f}"
     if "modal.run" in meta["base_url"]:
+        tput = latest(f"{meta['label']}-c16", meta["suite"])
+        if tput and "seconds_per_query" in tput["summary"]:  # measured with 16 in flight
+            return f"${1000 * tput['summary']['seconds_per_query'] * H100_PER_SECOND:.2f}"
         per_query = sum(r["latency_s"] for r in rows) / len(rows) * H100_PER_SECOND
-        return f"≤ ${1000 * per_query:.2f}"
+        return f"≤ ${1000 * per_query:.2f}"  # sequential upper bound
     return "no API cost"
 
 

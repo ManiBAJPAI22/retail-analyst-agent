@@ -33,7 +33,10 @@ def per_query_cost(run: dict[str, Any], row: dict[str, Any]) -> float:
     if "groq.com" in meta["base_url"]:
         p_in, p_out = GROQ_PRICE[meta["model"]]
         return (row["input_tokens"] * p_in + row["output_tokens"] * p_out) / 1e6
-    return float(row["latency_s"]) * H100_PER_SECOND  # upper bound, as in the report
+    tput = latest(f"{meta['label']}-c16", meta["suite"])
+    if tput and "seconds_per_query" in tput["summary"]:  # measured with 16 in flight
+        return float(tput["summary"]["seconds_per_query"]) * H100_PER_SECOND
+    return float(row["latency_s"]) * H100_PER_SECOND  # sequential upper bound
 
 
 def route(suite: str) -> dict[str, Any] | None:
