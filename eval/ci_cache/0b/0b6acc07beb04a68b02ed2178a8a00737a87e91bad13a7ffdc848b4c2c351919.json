@@ -1,1 +1,1 @@
-{"content": "Female customers generated $46,731,160.34 in revenue in our stores in 2001.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 121, "output_tokens": 30}, "model": "qwen2.5-coder:7b", "latency_s": 5.769}
+{"content": "Female customers generated $46,731,160.34 in revenue in our stores in 2001.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 121, "output_tokens": 30}, "model": "qwen2.5-coder:7b", "latency_s": 7.054}

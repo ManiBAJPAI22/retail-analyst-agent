@@ -1,7 +1,7 @@
 """Evaluation in CI: replay recorded model responses, with no model and no network.
 
 The SQL analyst agent answers the warehouse questions of the dev and held-out
-sets (49; one with ties in its top N is left out, see questions()). Its model
+sets (48; two whose rows tie at a LIMIT are left out, see questions()). Its model
 responses were recorded once, here, into eval/ci_cache/. In CI the warehouse
 is regenerated (DuckDB's TPC-DS generator is deterministic: every warehouse
 gold answer reproduces), the schema is retrieved on the CPU, and every model
@@ -64,6 +64,15 @@ class CopyingCache(DiskCache):
         return hit
 
 
+# Questions whose recorded model query returns tied rows at its LIMIT, so which rows
+# come back differs between machines even with one thread, changing the answer prompt.
+# Found by replaying on GitHub's runner; the gold query itself has no tie here.
+UNSTABLE = {
+    "H12": "the model sorts single sale lines by quantity (many tie at the maximum) "
+           "instead of totalling units per item",
+}
+
+
 def questions() -> list[dict[str, Any]]:
     out = []
     for path in QUESTION_SETS.values():
@@ -72,7 +81,8 @@ def questions() -> list[dict[str, Any]]:
         # (W17 did so between two identical warehouses), so it cannot be replayed.
         out += [q for line in path.read_text().splitlines() if line.strip()
                 for q in [json.loads(line)]
-                if q["group"] == "warehouse" and not q.get("ties_within_top")]
+                if q["group"] == "warehouse" and not q.get("ties_within_top")
+                and q["id"] not in UNSTABLE]
     return out
 
 

@@ -1,1 +1,1 @@
-{"content": "The average store return amount for Home products in 2000 was $799.46.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 128, "output_tokens": 24}, "model": "qwen2.5-coder:7b", "latency_s": 14.079}
+{"content": "The average store return amount for Home products in 2000 was $799.46.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 128, "output_tokens": 24}, "model": "qwen2.5-coder:7b", "latency_s": 13.385}

@@ -1,5 +1,5 @@
 {
-  "questions": 49,
-  "sql_exec_accuracy": 0.8163,
-  "answer_accuracy": 0.7959
+  "questions": 48,
+  "sql_exec_accuracy": 0.8333,
+  "answer_accuracy": 0.8125
 }
