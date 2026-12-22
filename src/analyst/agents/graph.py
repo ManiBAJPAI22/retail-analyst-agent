@@ -44,6 +44,9 @@ reviews for what customers say.
 - If the question asks about reviews but no reviews are given, say there is no
   review evidence for it. Never describe reviews you were not given.
 - If the query result is missing or empty, say the figures are not available.
+- Read the query to see what the result rows are: its filters tell you, for
+  example, which category or year every row belongs to. The result answers the
+  question; never say the data shows nothing when it has rows.
 Answer in three to six sentences. Do not include SQL.
 """
 
@@ -142,6 +145,10 @@ class MultiAgent:
         analysis = state.get("analysis")
         if analysis is not None:
             final = analysis.final
+            if final is not None:
+                # The query says what the rows are (here, which category they belong to);
+                # without it a 7B misread "Electronics class" as a class (finding F11).
+                parts.append("Query that produced the result:\n" + final.sql)
             result = final.to_text(max_chars=2500) if final else "(no result)"
             parts.append("Query result:\n" + result)
         research = state.get("research")

@@ -304,3 +304,14 @@ def test_rewrite_that_fixes_the_answer_is_kept(sql: SqlRunner) -> None:
     trace = agent.run("Which Electronics class had the most store return records in 2002?")
     assert trace.answer.startswith("The Electronics class with the most store return records")
     assert "answer_from_result" not in trace.notes
+
+
+def test_answer_step_sees_the_query_that_produced_the_result(sql: SqlRunner) -> None:
+    llm = ScriptedLLM([_plan_json(needs_sql=True),
+                       "```sql\nSELECT i_class, n FROM sales ORDER BY n DESC LIMIT 1\n```",
+                       "musical had the most, with 58."])
+    agent, _ = _agent(llm, sql)
+    agent.run("Which class had the most returns?")
+    prompt = llm.seen[2][-1]["content"]
+    assert "Query that produced the result:\nSELECT i_class, n FROM sales" in prompt
+    assert prompt.index("Query that produced") < prompt.index("Query result:")
