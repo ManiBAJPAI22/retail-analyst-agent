@@ -181,6 +181,36 @@ def denies_data(text: str, result_rows: list[list[Any]] | None) -> str | None:
     return None
 
 
+def _fmt(v: Any) -> str:
+    if isinstance(v, bool) or v is None:
+        return str(v)
+    if isinstance(v, int):
+        return f"{v:,}"
+    if isinstance(v, float | Decimal):
+        f = float(v)
+        return f"{f:,.0f}" if f.is_integer() else f"{f:,.2f}"
+    return str(v)
+
+
+def result_summary(columns: list[str], rows: list[list[Any]] | None,
+                   max_rows: int = MAX_LABEL_ROWS) -> str | None:
+    """A small query result in words ("musical, returns 58"), or None if too big to list."""
+    if not rows or len(rows) > max_rows:
+        return None
+    parts = []
+    for row in rows:
+        cells = [v.strip() if isinstance(v, str) else f"{c} {_fmt(v)}"
+                 for c, v in zip(columns, row, strict=False)]
+        parts.append(", ".join(cells))
+    return "; ".join(parts)
+
+
+def review_sentences(text: str) -> list[str]:
+    """The sentences of an answer that are about customer reviews."""
+    return [s for s in _SENTENCE.split(" ".join(prose(text).split()))
+            if _ABOUT_REVIEWS.search(s) and not s.startswith("Note:")]
+
+
 def strip_invalid_citations(answer: str, invalid: list[str]) -> str:
     for cid in invalid:
         answer = re.sub(rf"\s*\[{re.escape(cid)}\]", "", answer)

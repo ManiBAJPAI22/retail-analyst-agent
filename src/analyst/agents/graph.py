@@ -23,7 +23,9 @@ from analyst.agents.planner import Plan, Planner, data_part
 from analyst.agents.researcher import Research, Researcher
 from analyst.agents.reviewer import (
     repair_copied_labels,
+    result_summary,
     review_answer,
+    review_sentences,
     strip_invalid_citations,
 )
 from analyst.agents.sql_analyst import SqlAnalysis, SqlAnalyst
@@ -55,12 +57,18 @@ class State(TypedDict, total=False):
     answer: str
     draft: str  # the answer prose, without the appended SQL
     reviews_unavailable: bool  # the plan wanted reviews, but review search is switched off
+    answer_from_result: bool  # the prose was replaced by a sentence built from the result
     label_repairs: list[str]  # opaque result values the model retyped wrongly, fixed
     review_round: int
     feedback: list[str]
     reviews: list[dict[str, Any]]
     llm: list[ChatResult]
 
+
+FROM_RESULT_NOTE = (
+    "Note: the written answer did not match the query result, so this answer was built "
+    "from the result itself."
+)
 
 UNVERIFIED_NOTE = (
     "Note: the reviewer could not verify every statement above against the query "
@@ -186,8 +194,24 @@ class MultiAgent:
         reviews = [*state.get("reviews", []), {"round": round_, "issues": r.issues}]
         if r.ok:
             return {"reviews": reviews}
+        final = analysis.final if analysis is not None else None
+        summary = result_summary(final.columns, final.rows) if final is not None else None
+        misread = bool(r.denials or r.missing_labels)  # the prose does not match the result
         if round_ == 0:
-            return {"reviews": reviews, "review_round": 1, "feedback": r.issues}
+            feedback = list(r.issues)
+            if misread and summary:
+                feedback.append(f"The query result answers the question: {summary}. State "
+                                "that as the answer; do not say there was no data.")
+            return {"reviews": reviews, "review_round": 1, "feedback": feedback}
+        if misread and summary:
+            # Still contradicting the result after one revision: answer from the result
+            # itself, which cannot misstate it, keeping any sentences about reviews.
+            kept = " ".join(review_sentences(
+                strip_invalid_citations(state["draft"], r.invalid_citations)))
+            draft = f"From the query result: {summary}." + (f" {kept}" if kept else "")
+            draft = f"{draft}\n\n{FROM_RESULT_NOTE}"
+            return {"reviews": reviews, "draft": draft, "answer": self._with_sql(draft, state),
+                    "answer_from_result": True}
         # Still failing after one revision: drop citations that point nowhere and say so.
         draft = strip_invalid_citations(state["draft"], r.invalid_citations)
         draft = f"{draft}\n\n{UNVERIFIED_NOTE}"
@@ -268,6 +292,8 @@ class MultiAgent:
             trace.notes["review_rounds"] = len(reviews)
         if repairs := state.get("label_repairs"):
             trace.notes["label_repairs"] = repairs
+        if state.get("answer_from_result"):
+            trace.notes["answer_from_result"] = True
         for r in state.get("llm", []):
             trace.llm_calls += 1
             trace.cached_calls += r.cached

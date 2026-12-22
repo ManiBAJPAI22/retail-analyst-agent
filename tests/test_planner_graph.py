@@ -274,3 +274,33 @@ def test_with_reviews_off_the_data_part_is_answered_and_review_search_skipped(
     assert researcher.calls == [] and trace.retrieved_ids == []
     assert llm.seen[1][-1]["content"] == "Which class had the most returns?"  # data part only
     assert "not available in this hosted demo" in llm.seen[2][-1]["content"]
+
+
+def test_answer_contradicting_the_result_twice_is_built_from_the_result(sql: SqlRunner) -> None:
+    # The demo (2026-12-23): right SQL, prose saying the data showed nothing, twice.
+    wrong = ("The Electronics class had no store return records in 2002. The query result "
+             "shows the musical class had 58 returns.")
+    llm = ScriptedLLM([_plan_json(needs_sql=True),
+                       "```sql\nSELECT i_class, n FROM sales ORDER BY n DESC LIMIT 1\n```",
+                       wrong, wrong])
+    agent = MultiAgent(llm, sql=sql, schema=FakeSchema(), researcher=FakeResearcher(),  # type: ignore[arg-type]
+                       reviewer=True)
+    trace = agent.run("Which Electronics class had the most store return records in 2002?")
+    rewrite_prompt = llm.seen[3][-1]["content"]
+    assert "The query result answers the question: musical, n 58" in rewrite_prompt
+    assert trace.answer.startswith("From the query result: musical, n 58.")
+    assert "built from the result itself" in trace.answer
+    assert trace.notes["answer_from_result"] is True
+
+
+def test_rewrite_that_fixes_the_answer_is_kept(sql: SqlRunner) -> None:
+    llm = ScriptedLLM([_plan_json(needs_sql=True),
+                       "```sql\nSELECT i_class, n FROM sales ORDER BY n DESC LIMIT 1\n```",
+                       "The Electronics class had no store return records in 2002.",
+                       "The Electronics class with the most store return records in 2002 was "
+                       "musical, with 58."])
+    agent = MultiAgent(llm, sql=sql, schema=FakeSchema(), researcher=FakeResearcher(),  # type: ignore[arg-type]
+                       reviewer=True)
+    trace = agent.run("Which Electronics class had the most store return records in 2002?")
+    assert trace.answer.startswith("The Electronics class with the most store return records")
+    assert "answer_from_result" not in trace.notes

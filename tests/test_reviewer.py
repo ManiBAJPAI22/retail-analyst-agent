@@ -116,13 +116,22 @@ def test_flagged_answer_is_rewritten_once_and_passes(sql: SqlRunner) -> None:
     assert "does not name 'TX'" in revision_prompt and "California" in revision_prompt
 
 
-def test_still_failing_after_revision_gets_a_visible_note(sql: SqlRunner) -> None:
+def test_wrong_label_twice_is_answered_from_the_result(sql: SqlRunner) -> None:
     llm = ScriptedLLM(_warehouse_turns("California [ELEC-0123456789ab].",
                                        "California again [ELEC-0123456789ab]."))
     trace = _agent(llm, sql).run("Which state had the most returns?")
-    assert "ELEC-0123456789ab" not in trace.answer  # the citation that points nowhere is gone
-    assert UNVERIFIED_NOTE in trace.answer
-    assert trace.notes["review_final_ok"] is False and trace.llm_calls == 4
+    assert "ELEC-0123456789ab" not in trace.answer and "California" not in trace.answer
+    assert trace.answer.startswith("From the query result: TX, n 401.")
+    assert trace.notes["answer_from_result"] is True and trace.llm_calls == 4
+
+
+def test_unsupported_number_twice_gets_a_visible_note(sql: SqlRunner) -> None:
+    # The label is right, so the prose is kept; the invented number is flagged instead.
+    llm = ScriptedLLM(_warehouse_turns("TX had the most returns (999).",
+                                       "TX had the most returns, 999 of them."))
+    trace = _agent(llm, sql).run("Which state had the most returns?")
+    assert trace.answer.startswith("TX had the most returns") and UNVERIFIED_NOTE in trace.answer
+    assert trace.notes["review_final_ok"] is False and "answer_from_result" not in trace.notes
 
 
 def test_good_first_answer_is_not_rewritten(sql: SqlRunner) -> None:

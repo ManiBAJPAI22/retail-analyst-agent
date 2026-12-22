@@ -86,6 +86,7 @@ class AskResponse(BaseModel):
     latency_seconds: float  # model time plus tool time
     wall_seconds: float
     from_cache: bool  # answered from the answer cache (src/analyst/agents/cache.py)
+    answer_from_result: bool  # the model's prose contradicted the result and was replaced
 
 
 def to_response(session_id: str, trace: Trace, role: str = "analyst") -> AskResponse:
@@ -126,6 +127,7 @@ def to_response(session_id: str, trace: Trace, role: str = "analyst") -> AskResp
         latency_seconds=round(trace.latency_seconds, 2),
         wall_seconds=round(trace.wall_seconds, 2),
         from_cache=trace.notes.get("answer_cache") == "hit",
+        answer_from_result=bool(trace.notes.get("answer_from_result")),
     )
 
 

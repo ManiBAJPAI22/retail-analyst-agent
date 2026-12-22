@@ -72,7 +72,10 @@ def show_answer(body: dict[str, Any]) -> None:
     st.markdown(_md(body["answer"]))
 
     rv = body["reviewer"]
-    if rv["ran"]:
+    if body.get("answer_from_result"):
+        st.info("Reviewer: the model's written answer contradicted the query result twice, so "
+                "the answer above was built directly from the result.", icon="🔁")
+    elif rv["ran"]:
         if rv["final_ok"] and rv["initial_ok"]:
             st.success("Reviewer: every number and quote matches the query result and the reviews "
                        "(it does not check that the query itself is right).", icon="✅")
