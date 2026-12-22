@@ -112,6 +112,14 @@ def render_markdown(meta: dict[str, Any], summary: dict[str, Any]) -> str:
         "Latency is model time plus tool time per question (rate-limit waits excluded).",
     ]
     rv = summary.get("all", {})
+    if rv.get("sql_exec_accuracy_lenient") is not None:
+        lines += [
+            "",
+            f"Lenient scores (all questions): SQL {f(rv['sql_exec_accuracy_lenient'])}, "
+            f"answers {f(rv['answer_accuracy_lenient'])}. These accept a result without "
+            "its supporting columns, plural labels, and one-character typos in multi-word "
+            "labels; the strict scores above are the headline numbers.",
+        ]
     if rv.get("reviewer_flag_rate") is not None:
         lines += [
             "",

@@ -15,3 +15,5 @@
 Definitions are in `eval/scoring.py`. Review gold sets come from keyword rules
 (`eval/build_questions.py`), so retrieval scores against them are a lower bound.
 Latency is model time plus tool time per question (rate-limit waits excluded).
+
+Lenient scores (all questions): SQL 21.9%, answers 25.0%. These accept a result without its supporting columns, plural labels, and one-character typos in multi-word labels; the strict scores above are the headline numbers.

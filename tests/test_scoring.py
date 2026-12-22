@@ -12,8 +12,10 @@ from eval.scoring import (
     citations_valid,
     precision_recall_at_k,
     result_matches,
+    score,
     summarize,
     value_in_answer,
+    value_in_answer_lenient,
 )
 
 # --- SQL execution accuracy ----------------------------------------------------------
@@ -177,3 +179,34 @@ def test_negative_profit_may_be_stated_as_a_loss() -> None:
     assert value_in_answer(-797870.59, "Catalog Jewelry made a loss of $797,870.59 in 2002.")
     assert value_in_answer(-797870.59, "Profit was negative: 797,870.59.")
     assert not value_in_answer(-797870.59, "Catalog Jewelry earned $797,870.59 in 2002.")
+
+
+# --- lenient scores --------------------------------------------------------------------
+
+
+def test_lenient_answer_accepts_plurals_and_typos_in_phrases_only() -> None:
+    lenient = value_in_answer_lenient
+    # H23: "newborns" for the class newborn.
+    assert not value_in_answer("newborn", "Newborns led with 42.")
+    assert lenient("newborn", "Newborns led with 42.")
+    # H24: the data's typo "ordred" corrected in the answer.
+    label = "Not the product that was ordred"
+    assert lenient(label, 'It was "Not the product that was ordered."')
+    assert not lenient(label, "It was not the right size.")
+    # A retyped item ID is wrong, not a typo (W24).
+    assert not lenient("AAAAAAAAGDFAAAAA", "AAAAAAAAAGDFAAAAA had the most revenue.")
+    # Numbers get no extra tolerance.
+    assert not lenient(5578, "There were 5579 returns.")
+
+
+def test_lenient_sql_accepts_a_ranking_without_its_count_column() -> None:
+    q = {"id": "C01", "group": "both", "ordered": False, "answer_keys": ["i_class"],
+         "answer_values": ["musical"],
+         "gold_result": {"columns": ["i_class", "returns"], "rows": [["musical", 58]]}}
+    trace = {"answer": "musical", "stop_reason": "answer", "llm_calls": 1, "recovered_calls": 0,
+             "input_tokens": 0, "output_tokens": 0, "llm_seconds": 0, "latency_seconds": 0,
+             "wall_seconds": 0, "retrieved_ids": [], "cited_ids": []}
+    s = score(q, trace, {"columns": ["i_class"], "rows": [["musical"]]})
+    assert s["sql_correct"] is False and s["sql_correct_lenient"] is True
+    wrong = score(q, trace, {"columns": ["i_class"], "rows": [["audio"]]})
+    assert wrong["sql_correct_lenient"] is False

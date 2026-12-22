@@ -12,6 +12,14 @@
   "Q1"-style labels. A negative value may be stated unsigned with a decrease
   word ("decreased by 1.69%"). Known limitation: direction is not checked for
   positive values, so "decreased by 1.69%" also matches a gold +1.69.
+* **Lenient scores (reported beside the strict ones, never instead):** SQL
+  counts as correct when the result reproduces the columns the question asks
+  for (`answer_keys`), so a ranking that leaves out its count column passes.
+  An answer counts as correct when each text label is stated, or stated in a
+  plural form ("newborns" for `newborn`), or, for labels of several words,
+  stated with one character inserted, dropped or changed (a typo in the data,
+  "ordred", corrected in the answer). Single-word labels such as item IDs get
+  no such tolerance: a retyped ID is a wrong answer.
 * **Retrieval:** precision@k (share of the top k retrieved reviews that are in
   the gold set) and recall@k (share of the gold set found in the top k).
 * **Citations:** cited IDs must be among the retrieved ones (none invented).
@@ -145,6 +153,37 @@ def value_in_answer(value: Any, answer: str) -> bool:
     return re.search(pattern, answer, re.I) is not None
 
 
+def _one_edit_apart(a: str, b: str) -> bool:
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) == 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    i = next((k for k in range(len(short)) if short[k] != long_[k]), len(short))
+    return short[i:] == long_[i + 1 :]
+
+
+def value_in_answer_lenient(value: Any, answer: str) -> bool:
+    """value_in_answer, plus plural labels and one-character typos in multi-word labels."""
+    if value_in_answer(value, answer):
+        return True
+    if _num(value) is not None and not isinstance(value, str):
+        return False
+    label = " ".join(str(value).lower().split())
+    text = " ".join(answer.lower().split())
+    if re.search(rf"(?<![a-z0-9]){re.escape(label)}e?s(?![a-z0-9])", text):
+        return True
+    if " " not in label:
+        return False
+    for size in (len(label) - 1, len(label), len(label) + 1):
+        for i in range(len(text) - size + 1):
+            if (i == 0 or not text[i - 1].isalnum()) and \
+                    (i + size == len(text) or not text[i + size].isalnum()) and \
+                    _one_edit_apart(label, text[i : i + size]):
+                return True
+    return False
+
+
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
 
 
@@ -154,18 +193,20 @@ def prose_of(answer: str) -> str:
 
 
 def answer_correct(
-    values: list[Any], answer: str, aliases: list[list[str]] | None = None
+    values: list[Any], answer: str, aliases: list[list[str]] | None = None,
+    lenient: bool = False,
 ) -> bool:
     """Every gold value is stated in the prose (or one of its accepted wordings is)."""
     if not values:
         return False
+    found = value_in_answer_lenient if lenient else value_in_answer
     prose = prose_of(answer)
     for i, v in enumerate(values):
         accepted = aliases[i] if aliases else None
         if accepted:
-            if not any(value_in_answer(a, prose) for a in accepted):
+            if not any(found(a, prose) for a in accepted):
                 return False
-        elif not value_in_answer(v, prose):
+        elif not found(v, prose):
             return False
     return True
 
@@ -197,6 +238,17 @@ def score(
         s["used_sql"] = last_ok is not None
         s["answer_correct"] = answer_correct(
             question["answer_values"], trace["answer"], question.get("answer_aliases")
+        )
+        keys = [gold["columns"].index(k) for k in question.get("answer_keys", [])] or \
+            list(range(len(gold["columns"])))
+        key_rows = [[row[k] for k in keys] for row in gold["rows"]]
+        s["sql_correct_lenient"] = bool(last_ok) and result_matches(
+            [gold["columns"][k] for k in keys], key_rows,
+            last_ok["rows"] if last_ok else [], question["ordered"],
+        )
+        s["answer_correct_lenient"] = answer_correct(
+            question["answer_values"], trace["answer"], question.get("answer_aliases"),
+            lenient=True,
         )
     if "gold_review_ids" in question:
         gold_ids = set(question["gold_review_ids"])
@@ -244,6 +296,8 @@ def summarize(scores: list[dict[str, Any]]) -> dict[str, Any]:
             "questions": len(rows),
             "sql_exec_accuracy": rate(rows, "sql_correct"),
             "answer_accuracy": rate(rows, "answer_correct"),
+            "sql_exec_accuracy_lenient": rate(rows, "sql_correct_lenient"),
+            "answer_accuracy_lenient": rate(rows, "answer_correct_lenient"),
             "used_sql_rate": rate(rows, "used_sql"),
             "precision_at_10": rate(rows, "precision_at_10"),
             "recall_at_10": rate(rows, "recall_at_10"),

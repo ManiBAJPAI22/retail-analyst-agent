@@ -196,3 +196,31 @@ column (H14, H21, H24), a class named in the plural (H23: "newborns" for
 `newborn`), and a typo in the data silently corrected in the answer (H24,
 finding F7). Per the held-out rule none of these was used to change the
 agents.
+
+### C17. Tested locally, broken in CI
+
+The demo's API tests import FastAPI, an optional extra. Locally both extras
+were installed, so every test passed; CI installs only the core
+dependencies, and the first push with the demo failed at test collection.
+CI now installs the `api` and `ui` extras, and the fix was checked by
+running the CI steps in a fresh environment with only the declared
+dependencies before pushing.
+
+### C18. Strict scoring hides answers that are right
+
+Strict SQL accuracy needs every gold column, so a ranking query that
+returns the right class without its count fails; strict answer matching
+fails "newborns" for `newborn` and a corrected typo in the data. Across
+the dev and held-out runs of the full system, 7 right answers failed this
+way. Changing the headline metric after seeing results would make the
+numbers incomparable, so the strict scores stay the headline and a lenient
+score is reported beside them (definitions in `eval/scoring.py`; single-word
+labels such as item IDs get no tolerance). Rescoring every run left all
+strict scores unchanged:
+
+| Run | Strict SQL | Strict answers | Lenient SQL | Lenient answers |
+|---|---|---|---|---|
+| Baseline, dev | 13.5% | 13.5% | 13.5% | 13.5% |
+| Full system, dev | 86.5% | 86.5% | 91.9% | 89.2% |
+| Baseline, held-out | 15.6% | 25.0% | 21.9% | 25.0% |
+| Full system, held-out | 81.2% | 81.2% | 90.6% | 87.5% |
