@@ -261,3 +261,24 @@ Also: the script that stopped the vLLM server after measuring printed
 script cannot give, and the GPU kept running until it was stopped by hand
 a few minutes later. The command now passes `--yes`, and the app list is
 checked after stopping.
+
+### C21. The fine-tuned model in the agent
+
+The full agent with every role on the base model, then with only the SQL
+analyst switched to the fine-tuned adapter, both on vLLM on one H100
+(2026-12-22):
+
+| Full agent | Dev SQL | Dev answers | Held-out SQL | Held-out answers |
+|---|---|---|---|---|
+| All roles base 7B | 86.5% | 78.4% | 90.6% | 81.2% |
+| SQL analyst fine-tuned | 94.6% | 91.9% | 100.0% | 87.5% |
+
+The fine-tuned SQL model lifts the whole system on both question sets.
+Two caveats travel with these numbers: the held-out set is not fully blind
+for this model (the training measures were chosen after its failures were
+seen), and on BIRD the same adapter does worse than the base model (C20).
+With all roles on vLLM the agent answers in 3 to 6 seconds at the median,
+against about 25 seconds with the 4-bit model on the laptop. Answer
+accuracy with every role on the 16-bit base model (78.4% on dev) is below
+the 4-bit laptop run (86.5%) at the same SQL accuracy; why is not yet
+examined.
