@@ -16,6 +16,7 @@ A failing answer goes back to the answer writer once with the problems listed.
 
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -110,6 +111,7 @@ def review_answer(
     question: str,
     result_rows: list[list[Any]] | None,
     retrieved: dict[str, str],
+    result_columns: list[str] | None = None,
 ) -> Review:
     """Check `answer` against the query result rows and the retrieved reviews.
 
@@ -142,6 +144,11 @@ def review_answer(
                 if isinstance(v, str) and v.strip() and not _label_named(v, text):
                     r.missing_labels.append(v)
                     r.issues.append(f"does not name '{v}' from the query result")
+            for c, v in zip(result_columns or [], row, strict=False):
+                if _period_named(c, v, text) is False:
+                    kind = "quarter" if _QUARTER_COL.search(c) else "month"
+                    r.missing_labels.append(f"{kind} {v}")
+                    r.issues.append(f"does not state {kind} {v} from the query result")
     return r
 
 
@@ -184,6 +191,57 @@ def denies_data(text: str, result_rows: list[list[Any]] | None) -> str | None:
     return None
 
 
+_TOP_CUT = re.compile(r"\b(?:ORDER\s+BY|LIMIT)\b", re.I)
+
+
+def without_order_and_limit(sql: str) -> str:
+    """The query minus its final ORDER BY / LIMIT, for the answer writer: the filters say
+    what the rows are, while "LIMIT 1" got read as "the first quarter" (finding F11)."""
+    depth, quote = 0, ""
+    for i, ch in enumerate(sql):
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and (m := _TOP_CUT.match(sql, i)) and (i == 0 or not sql[i - 1].isalnum()):
+            return sql[: m.start()].rstrip().rstrip(";")
+    return sql.strip().rstrip(";")
+
+
+_QUARTER_COL = re.compile(r"(?:^|_)(?:quarter|qoy)$", re.I)
+_MONTH_COL = re.compile(r"(?:^|_)(?:month|moy)$", re.I)
+_ORDINAL = {1: "first", 2: "second", 3: "third", 4: "fourth"}
+
+
+def _period_named(column: str, value: Any, text: str) -> bool | None:
+    """Whether a quarter or month value is stated; None if the column is neither."""
+    if isinstance(value, bool) or not isinstance(value, int | float | Decimal):
+        return None
+    v = int(value)
+    if _QUARTER_COL.search(column) and 1 <= v <= 4:
+        forms = [rf"\bQ{v}\b", rf"\bquarter {v}\b", rf"\b{_ORDINAL[v]} quarter\b",
+                 rf"\b{v}(?:st|nd|rd|th) quarter\b"]
+    elif _MONTH_COL.search(column) and 1 <= v <= 12:
+        forms = [rf"\b{calendar.month_name[v]}\b", rf"\b{calendar.month_abbr[v]}\b",
+                 rf"\bmonth {v}\b"]
+    else:
+        return None
+    return any(re.search(f, text, re.I) for f in forms)
+
+
+def _column_word(column: str) -> str:
+    """How a column is named in a sentence: d_qoy -> quarter, d_moy -> month."""
+    if _QUARTER_COL.search(column):
+        return "quarter"
+    if _MONTH_COL.search(column):
+        return "month"
+    return column
+
+
 def _fmt(v: Any) -> str:
     if isinstance(v, bool) or v is None:
         return str(v)
@@ -202,7 +260,7 @@ def result_summary(columns: list[str], rows: list[list[Any]] | None,
         return None
     parts = []
     for row in rows:
-        cells = [v.strip() if isinstance(v, str) else f"{c} {_fmt(v)}"
+        cells = [v.strip() if isinstance(v, str) else f"{_column_word(c)} {_fmt(v)}"
                  for c, v in zip(columns, row, strict=False)]
         parts.append(", ".join(cells))
     return "; ".join(parts)

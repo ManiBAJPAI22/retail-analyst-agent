@@ -27,6 +27,7 @@ from analyst.agents.reviewer import (
     review_answer,
     review_sentences,
     strip_invalid_citations,
+    without_order_and_limit,
 )
 from analyst.agents.sql_analyst import SqlAnalysis, SqlAnalyst
 from analyst.llm.client import ChatResult, LLMClient
@@ -148,7 +149,8 @@ class MultiAgent:
             if final is not None:
                 # The query says what the rows are (here, which category they belong to);
                 # without it a 7B misread "Electronics class" as a class (finding F11).
-                parts.append("Query that produced the result:\n" + final.sql)
+                parts.append("Query that produced the result (its sorting and row limit "
+                             "left out):\n" + without_order_and_limit(final.sql))
             result = final.to_text(max_chars=2500) if final else "(no result)"
             parts.append("Query result:\n" + result)
         research = state.get("research")
@@ -196,7 +198,8 @@ class MultiAgent:
             if research is not None else {}
         round_ = state.get("review_round", 0)
         with span("reviewer", "CHAIN", input_value=state["draft"]) as s:
-            r = review_answer(state["draft"], state["question"], rows, retrieved)
+            columns = analysis.final.columns if analysis is not None and analysis.final else None
+            r = review_answer(state["draft"], state["question"], rows, retrieved, columns)
             set_output(s, {"round": round_, "issues": r.issues}, ok=r.ok)
         reviews = [*state.get("reviews", []), {"round": round_, "issues": r.issues}]
         if r.ok:

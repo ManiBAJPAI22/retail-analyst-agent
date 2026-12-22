@@ -231,3 +231,42 @@ def test_fallback_keeps_review_sentences_but_not_data_claims_about_customers() -
             "Note: the reviewer could not verify every statement.")
     assert review_sentences(text) == [
         "Reviewers complain that the remote stops working [ELEC-0123456789ab]."]
+
+
+# --- refinements after finding F11 ------------------------------------------------------
+
+
+def test_query_shown_to_the_answer_writer_drops_order_and_limit_only() -> None:
+    from analyst.agents.reviewer import without_order_and_limit
+
+    sql = ("SELECT d_qoy AS quarter, sum(ws_net_paid) AS revenue FROM web_sales "
+           "JOIN date_dim ON ws_sold_date_sk = d_date_sk WHERE d_year = 2002 "
+           "GROUP BY 1 ORDER BY revenue DESC LIMIT 1;")
+    assert without_order_and_limit(sql).endswith("WHERE d_year = 2002 GROUP BY 1")
+    nested = "SELECT * FROM (SELECT a FROM t ORDER BY a LIMIT 3) s WHERE a > 1 LIMIT 1"
+    assert without_order_and_limit(nested) == \
+        "SELECT * FROM (SELECT a FROM t ORDER BY a LIMIT 3) s WHERE a > 1"
+    assert without_order_and_limit("SELECT 'ORDER BY x' AS s") == "SELECT 'ORDER BY x' AS s"
+
+
+def test_wrong_quarter_is_flagged_and_right_forms_pass() -> None:
+    cols, rows = ["quarter", "revenue"], [[4, 14873100.03]]
+    bad = review_answer("In the first quarter (Q1) of 2002, web revenue was highest at "
+                        "$14,873,100.03.", "q", rows, {}, cols)
+    assert not bad.ok and bad.missing_labels == ["quarter 4"]
+    for good in ("The fourth quarter had the most, $14,873,100.03.",
+                 "Q4 led with $14,873,100.03.", "Quarter 4: $14,873,100.03."):
+        assert review_answer(good, "q", rows, {}, cols).ok, good
+
+
+def test_month_must_be_named() -> None:
+    cols, rows = ["d_moy", "revenue"], [[12, 5.5]]
+    assert review_answer("December had the most, 5.5.", "q", rows, {}, cols).ok
+    assert not review_answer("January had the most, 5.5.", "q", rows, {}, cols).ok
+
+
+def test_summary_names_periods_in_words() -> None:
+    from analyst.agents.reviewer import result_summary
+
+    assert result_summary(["d_qoy", "revenue"], [[4, 14873100.03]]) == \
+        "quarter 4, revenue 14,873,100.03"

@@ -313,5 +313,6 @@ def test_answer_step_sees_the_query_that_produced_the_result(sql: SqlRunner) -> 
     agent, _ = _agent(llm, sql)
     agent.run("Which class had the most returns?")
     prompt = llm.seen[2][-1]["content"]
-    assert "Query that produced the result:\nSELECT i_class, n FROM sales" in prompt
+    shown = prompt.split("left out):\n")[1].split("\n")[0]
+    assert shown == "SELECT i_class, n FROM sales"  # filters kept, ORDER BY and LIMIT dropped
     assert prompt.index("Query that produced") < prompt.index("Query result:")
