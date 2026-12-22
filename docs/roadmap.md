@@ -57,11 +57,8 @@ replaced by a free route, or dropped and noted.
 
 - [ ] README: every table filled from runs, architecture diagram, limitations
 - [ ] Demo recording (screen recording on this laptop)
-- [ ] Resume bullets written only from measured numbers
-- [ ] Repository made public (your decision)
 
 ## Housekeeping
 
-- [ ] Rotate the Groq API key (it was pasted into a chat)
 - [ ] Finish the agent baseline on Groq (27 questions left)
 - [ ] `chmod 600 ~/.modal.toml` (Modal warns it is readable by other users)
