@@ -307,3 +307,20 @@ retrieval ranked tables differently on Linux. The CI evaluation now replays
 98 responses for 48 questions with no model or network calls, and fails on
 any prompt change or a drop below 83.3% SQL / 81.2% answers. It guards
 everything around the model, not the model itself.
+
+### C23. Quantization: rescoring needs oversampling, and binary needs more dimensions
+
+On 1,000,000 reviews (384-dimension embeddings), int8 scalar quantization
+with rescoring gave exactly the recall of int8 without it (0.898): rescoring
+only re-sorts the candidates the quantized search found, so it changes
+nothing unless more candidates are fetched first. With oversampling 2 it
+reached 0.961, matching full precision (0.962) at a quarter of the vector
+memory (384 MB against 1,536 MB); oversampling 4 added nothing, since the
+remaining gap is the HNSW graph search's (ef 256 at full precision: 0.984).
+Binary quantization stayed at 0.769 even with oversampling 8: it suits
+embeddings of a thousand or more dimensions, not 384.
+
+Two process slips along the way: a job started with a shell `&` gave no
+completion notice, and the command that stopped it matched the proper
+background job's command line too and stopped that one; the loading process
+itself survived, so nothing was loaded twice.

@@ -1,0 +1,93 @@
+{
+  "meta": {
+    "points": 1000000,
+    "queries": 1000,
+    "k": 10,
+    "embed_model": "BAAI/bge-small-en-v1.5",
+    "qdrant": "1.21.0",
+    "ground_truth": "exact search on full precision"
+  },
+  "rows": [
+    {
+      "setting": "full precision (HNSW)",
+      "collection": "scale_f32",
+      "recall_at_10": 0.962,
+      "p50_ms": 1.62,
+      "p95_ms": 3.45,
+      "vector_memory_mb": 1536.0,
+      "disk_mb": 1881.3
+    },
+    {
+      "setting": "full precision (HNSW, ef 256)",
+      "collection": "scale_f32",
+      "recall_at_10": 0.9839,
+      "p50_ms": 2.39,
+      "p95_ms": 2.87,
+      "vector_memory_mb": 1536.0,
+      "disk_mb": 1881.3
+    },
+    {
+      "setting": "int8 scalar, rescored",
+      "collection": "scale_int8",
+      "recall_at_10": 0.8975,
+      "p50_ms": 1.92,
+      "p95_ms": 2.54,
+      "vector_memory_mb": 384.0,
+      "disk_mb": 2268.7
+    },
+    {
+      "setting": "int8 scalar, no rescoring",
+      "collection": "scale_int8",
+      "recall_at_10": 0.8975,
+      "p50_ms": 1.14,
+      "p95_ms": 1.35,
+      "vector_memory_mb": 384.0,
+      "disk_mb": 2268.7
+    },
+    {
+      "setting": "int8 scalar, rescored (oversampling 2)",
+      "collection": "scale_int8",
+      "recall_at_10": 0.961,
+      "p50_ms": 1.83,
+      "p95_ms": 2.37,
+      "vector_memory_mb": 384.0,
+      "disk_mb": 2268.7
+    },
+    {
+      "setting": "int8 scalar, rescored (oversampling 4)",
+      "collection": "scale_int8",
+      "recall_at_10": 0.9614,
+      "p50_ms": 2.22,
+      "p95_ms": 3.11,
+      "vector_memory_mb": 384.0,
+      "disk_mb": 2268.7
+    },
+    {
+      "setting": "binary, rescored (oversampling 3)",
+      "collection": "scale_binary",
+      "recall_at_10": 0.6144,
+      "p50_ms": 2.38,
+      "p95_ms": 3.2,
+      "vector_memory_mb": 48.0,
+      "disk_mb": 1941.3
+    },
+    {
+      "setting": "binary, rescored (oversampling 8)",
+      "collection": "scale_binary",
+      "recall_at_10": 0.7693,
+      "p50_ms": 2.39,
+      "p95_ms": 3.03,
+      "vector_memory_mb": 48.0,
+      "disk_mb": 1941.3
+    },
+    {
+      "setting": "binary, no rescoring",
+      "collection": "scale_binary",
+      "recall_at_10": 0.3991,
+      "p50_ms": 1.13,
+      "p95_ms": 1.33,
+      "vector_memory_mb": 48.0,
+      "disk_mb": 1941.3
+    }
+  ]
+}

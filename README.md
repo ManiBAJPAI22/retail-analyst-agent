@@ -164,12 +164,27 @@ In the full agent, switching only the SQL analyst to the fine-tuned model
 
 ### Retrieval at scale (week 4)
 
-| Setting | Recall@10 | p95 latency | Index size in memory |
+1,000,000 Amazon reviews (a separate draw from the agents' 100,000), embedded
+with `bge-small-en-v1.5` (384 dimensions) and served by a native Qdrant
+1.21 server on this laptop. Recall@10 is against exact (brute-force) search
+on full precision, over 1,000 queries; latency is one query at a time.
+Vector memory is computed from the format; quantized collections also keep
+full-precision originals on disk for rescoring.
+
+| Setting | Recall@10 | p50 / p95 latency | Vectors in RAM |
 |---|---|---|---|
-| Full-precision embeddings | | | |
-| int8 scalar quantization | | | |
-| Binary quantization + rescoring | | | |
+| Full precision, HNSW default | 0.962 | 1.6 ms / 3.5 ms | 1,536 MB |
+| Full precision, HNSW ef 256 | 0.984 | 2.4 ms / 2.9 ms | 1,536 MB |
+| int8 scalar, no rescoring | 0.898 | 1.1 ms / 1.4 ms | 384 MB |
+| **int8 scalar, rescored, oversampling 2** | **0.961** | 1.8 ms / 2.4 ms | **384 MB** |
+| Binary, rescored, oversampling 8 | 0.769 | 2.4 ms / 3.0 ms | 48 MB |
+| Binary, no rescoring | 0.399 | 1.1 ms / 1.3 ms | 48 MB |
 | + fine-tuned reranker | | | |
+
+int8 with rescoring over twice the candidates matches full precision at a
+quarter of the memory; binary quantization loses too much on 384-dimension
+embeddings. Report: [`eval/results/retrieval_scale/`](eval/results/retrieval_scale/),
+script: `eval/retrieval_scale.py`.
 
 ## How to run
 

@@ -1,0 +1,57 @@
+{
+  "meta": {
+    "points": 1000000,
+    "queries": 1000,
+    "k": 10,
+    "embed_model": "BAAI/bge-small-en-v1.5",
+    "qdrant": "1.21.0",
+    "ground_truth": "exact search on full precision"
+  },
+  "rows": [
+    {
+      "setting": "full precision (HNSW)",
+      "collection": "scale_f32",
+      "recall_at_10": 0.962,
+      "p50_ms": 1.56,
+      "p95_ms": 1.96,
+      "vector_memory_mb": 1536.0,
+      "disk_mb": 1881.3
+    },
+    {
+      "setting": "int8 scalar, rescored",
+      "collection": "scale_int8",
+      "recall_at_10": 0.8975,
+      "p50_ms": 1.91,
+      "p95_ms": 2.56,
+      "vector_memory_mb": 384.0,
+      "disk_mb": 2268.7
+    },
+    {
+      "setting": "int8 scalar, no rescoring",
+      "collection": "scale_int8",
+      "recall_at_10": 0.8975,
+      "p50_ms": 1.15,
+      "p95_ms": 1.39,
+      "vector_memory_mb": 384.0,
+      "disk_mb": 2268.7
+    },
+    {
+      "setting": "binary, rescored (oversampling 3)",
+      "collection": "scale_binary",
+      "recall_at_10": 0.6144,
+      "p50_ms": 2.37,
+      "p95_ms": 3.0,
+      "vector_memory_mb": 48.0,
+      "disk_mb": 1941.3
+    },
+    {
+      "setting": "binary, no rescoring",
+      "collection": "scale_binary",
+      "recall_at_10": 0.3991,
+      "p50_ms": 1.12,
+      "p95_ms": 1.29,
+      "vector_memory_mb": 48.0,
+      "disk_mb": 1941.3
+    }
+  ]
+}

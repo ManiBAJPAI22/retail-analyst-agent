@@ -160,12 +160,21 @@ def bench(n_queries: int = typer.Option(1_000)) -> None:
     truth = [search("scale_f32", v, models.SearchParams(exact=True))[0] for v in qv]
     settings_to_run = [
         ("full precision (HNSW)", "scale_f32", models.SearchParams(), 4 * DIM),
+        ("full precision (HNSW, ef 256)", "scale_f32", models.SearchParams(hnsw_ef=256), 4 * DIM),
         ("int8 scalar, rescored", "scale_int8", models.SearchParams(
             quantization=models.QuantizationSearchParams(rescore=True)), DIM),
         ("int8 scalar, no rescoring", "scale_int8", models.SearchParams(
             quantization=models.QuantizationSearchParams(rescore=False)), DIM),
+        # Rescoring only re-sorts the candidates found; oversampling fetches more first.
+        ("int8 scalar, rescored (oversampling 2)", "scale_int8", models.SearchParams(
+            quantization=models.QuantizationSearchParams(rescore=True, oversampling=2.0)), DIM),
+        ("int8 scalar, rescored (oversampling 4)", "scale_int8", models.SearchParams(
+            quantization=models.QuantizationSearchParams(rescore=True, oversampling=4.0)), DIM),
         ("binary, rescored (oversampling 3)", "scale_binary", models.SearchParams(
             quantization=models.QuantizationSearchParams(rescore=True, oversampling=3.0)), DIM / 8),
+        ("binary, rescored (oversampling 8)", "scale_binary", models.SearchParams(
+            quantization=models.QuantizationSearchParams(rescore=True, oversampling=8.0)),
+         DIM / 8),
         ("binary, no rescoring", "scale_binary", models.SearchParams(
             quantization=models.QuantizationSearchParams(rescore=False)), DIM / 8),
     ]
