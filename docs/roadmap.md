@@ -4,7 +4,7 @@ Everything here runs free or on free credits. Budgets, as of 2026-12-22:
 
 | Resource | Free allowance | Used so far |
 |---|---|---|
-| Modal (GPU) | $30 of compute a month, Starter plan | about $6 (probe, 1 training run, 1 measuring session) |
+| Modal (GPU) | $30 of compute a month, Starter plan | about $7 (probe, 1 training run, 2 measuring sessions) |
 | Groq (hosted models) | per model: 100 requests a day, 8,000 tokens a minute | `gpt-oss-120b`: agent baseline 23 of 50; `gpt-oss-20b`: rewording 2,225 of 2,439 |
 | Hugging Face | free datasets, models and CPU Spaces | datasets only |
 | GitHub Actions | free minutes for this repository | CI on every push |
@@ -26,12 +26,12 @@ replaced by a free route, or dropped and noted.
 - [x] Training data: TPC-DS pairs checked by running them, rewordings, BIRD train
 - [x] LoRA training on a Modal H100 (1 epoch, about $4)
 - [x] vLLM serving of base and adapter behind an API key; base vs fine-tuned measured
-- [ ] Large hosted model row: `gpt-oss-120b` on Groq, both suites (free, about 3 days of quota)
+- [ ] Large hosted model row: `gpt-oss-120b` on Groq, both suites (free; TPC-DS done, BIRD running over about 2 days of quota)
 - [ ] Finish rewording the last 214 TPC-DS questions (free, one day of `gpt-oss-20b` quota)
-- [ ] Cost per 1,000 queries for every row, from measured tokens, latency and published prices
-- [ ] SQL analyst uses the fine-tuned model through vLLM; end-to-end eval on both question sets (Modal, about $2)
+- [x] Cost per 1,000 queries for every row, from measured tokens, latency and published prices
+- [x] SQL analyst uses the fine-tuned model through vLLM; end-to-end eval on both question sets (Modal, about $2)
 - [ ] One retraining run to locate the BIRD regression: TPC-DS-only adapter (Modal, about $4 to $5)
-- [ ] README text-to-SQL table filled; challenges and findings updated
+- [x] README text-to-SQL table filled; challenges and findings updated (BIRD cell for the large model to follow)
 
 ## Week 4: retrieval at scale
 

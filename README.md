@@ -8,10 +8,11 @@ work, queries the warehouse, searches the reviews, checks its own answer
 against the evidence, and replies with the SQL it ran and the review IDs it
 cited. Everything runs on a local open model.
 
-> Status: weeks 1 and 2 done (four agents, conversation memory, evaluation,
-> demo). Result tables below are filled only from this project's own
-> evaluation runs, each linked to its report. Empty cells mean "not measured
-> yet", never an estimate.
+> Status: weeks 1 and 2 done; week 3 (fine-tuned SQL model served with
+> vLLM) measured, with one row still running. Progress is tracked in
+> [docs/roadmap.md](docs/roadmap.md). Result tables are filled only from this
+> project's own evaluation runs, each linked to its report. Empty cells mean
+> "not measured yet", never an estimate.
 
 ## What it does
 
@@ -127,11 +128,39 @@ they show how well the fixes generalise.
 
 ### Text-to-SQL model (week 3)
 
-| Model | Exec. accuracy (TPC-DS) | Exec. accuracy (BIRD dev) | p50 / p95 latency | Cost / 1,000 queries |
+LoRA fine-tune of `Qwen2.5-Coder-7B-Instruct` (PEFT + TRL, 1 epoch, 13,259
+examples: TPC-DS pairs checked by running them, plus BIRD train), trained in
+56 minutes on one H100 on Modal (about $4) and served with vLLM alongside the
+base model. One query per question, no retries; TPC-DS uses the SQL
+analyst's exact prompt, BIRD is a fixed 150-question sample of mini-dev.
+
+| Model | Exec. accuracy, TPC-DS (69) | of which held-out (32) | Exec. accuracy, BIRD sample (150) | p50 / p95 latency, TPC-DS | Cost / 1,000 queries |
+|---|---|---|---|---|---|
+| Large hosted model (gpt-oss-120b, Groq) | 97.1% | 96.9% | in progress (free-tier quota) | 1.1 s / 1.9 s | $0.46 |
+| Base 7B, 4-bit, laptop (Ollama) | 65.2% | 68.8% | 10.0% | 14.3 s / 39.2 s | no API cost |
+| Base 7B, vLLM on H100 | 68.1% | 71.9% | 8.0% | 1.0 s / 1.2 s | at most $1.17 |
+| **Fine-tuned 7B, vLLM on H100** | **75.4%** | **84.4%** | 2.0% | 1.0 s / 1.3 s | at most $1.18 |
+
+In the full agent, switching only the SQL analyst to the fine-tuned model
+(every role on vLLM, same H100):
+
+| Full agent | Dev SQL | Dev answers | Held-out SQL | Held-out answers |
 |---|---|---|---|---|
-| Large API model | | | | |
-| Base 7B, no fine-tune | | | | |
-| Fine-tuned 7B (vLLM) | | | | |
+| All roles base 7B | 86.5% | 78.4% | 90.6% | 81.2% |
+| SQL analyst fine-tuned | 94.6% | 91.9% | 100.0% | 87.5% |
+
+- Fine-tuning helps on this warehouse, in the model alone and more so inside
+  the agent, but it does worse than the base model on unfamiliar BIRD
+  databases: it copied BIRD-train's `T1`/`T2` alias style and binds columns
+  to the wrong alias ([findings F9](docs/findings.md)). The large hosted
+  model is far more accurate on its own; routing between the two is week 4.
+- The held-out questions are not fully blind for the fine-tuned model: its
+  training measures were chosen after their failures were seen. BIRD is the
+  independent check.
+- Costs: Groq at its published $0.15 / $0.60 per million input / output
+  tokens; vLLM at the H100's $0.001192 per second with queries sent one at a
+  time, an upper bound since vLLM batches concurrent requests. Details and
+  sources: `eval/report_sql_models.py`, [docs/challenges.md](docs/challenges.md) C19 to C21.
 
 ### Retrieval at scale (week 4)
 
