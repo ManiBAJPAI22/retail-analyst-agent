@@ -77,12 +77,14 @@ class MultiAgent:
         schema: SchemaIndex | None = None,
         researcher: Researcher | None = None,
         reviewer: bool = False,
+        sql_llm: LLMClient | None = None,
     ) -> None:
         self.llm = llm
         self.reviewer = reviewer
         self.sql = sql or SqlRunner()
         self.schema = schema or SchemaIndex(self.sql)
-        self.analyst = SqlAnalyst(llm, sql=self.sql, schema=self.schema)
+        # The SQL analyst may use its own model (for example the fine-tuned one on vLLM).
+        self.analyst = SqlAnalyst(sql_llm or llm, sql=self.sql, schema=self.schema)
         self.planner = Planner(llm, self.schema.item_values)
         self.researcher = researcher or Researcher()
         self.graph = self._build()

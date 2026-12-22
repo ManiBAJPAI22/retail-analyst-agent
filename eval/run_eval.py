@@ -31,7 +31,7 @@ from analyst.agents.baseline import BaselineAgent, Trace
 from analyst.agents.graph import MultiAgent
 from analyst.agents.sql_analyst import SqlAnalystAgent
 from analyst.config import settings
-from analyst.llm.client import LLMClient, QuotaExhausted
+from analyst.llm.client import DiskCache, LLMClient, QuotaExhausted
 from analyst.tracing import setup_tracing, span
 from eval.scoring import score, summarize
 
@@ -42,8 +42,8 @@ console = Console()
 AGENTS: dict[str, Any] = {
     "baseline": BaselineAgent,
     "sql_analyst": SqlAnalystAgent,
-    "multi_agent": MultiAgent,
-    "full": lambda llm: MultiAgent(llm, reviewer=True),
+    "multi_agent": lambda llm, sql_llm=None: MultiAgent(llm, sql_llm=sql_llm),
+    "full": lambda llm, sql_llm=None: MultiAgent(llm, reviewer=True, sql_llm=sql_llm),
 }
 DESCRIPTIONS = {
     "baseline": "baseline (single agent, no reviewer)",
@@ -89,7 +89,9 @@ def render_markdown(meta: dict[str, Any], summary: dict[str, Any]) -> str:
         f"# Eval run {meta['run_id']}",
         "",
         f"- Agent: {meta['agent']}",
-        f"- Model: `{meta['model']}` via {meta['provider']}",
+        f"- Model: `{meta['model']}` via {meta['provider']}"
+        + (f"; SQL analyst: `{meta['sql_model']}`"
+           if meta.get("sql_model") not in (None, meta["model"]) else ""),
         f"- Commit: `{meta['commit']}`, questions sha256 `{meta['questions_sha256'][:12]}`",
         f"- Questions: {meta['questions']} ({meta.get('question_set', 'dev')} set)",
         "",
@@ -136,6 +138,9 @@ def main(
     group: str = typer.Option("", help="warehouse, reviews or both."),
     tag: str = typer.Option("", help="Optional label added to the run id."),
     question_set: str = typer.Option("dev", "--set", help="dev or heldout."),
+    base_url: str = typer.Option("", help="OpenAI-compatible endpoint for every role (vLLM)."),
+    model: str = typer.Option("", help="Model name at --base-url."),
+    sql_model: str = typer.Option("", help="Another model at --base-url for the SQL analyst."),
     agent_name: str = typer.Option(
         "baseline", "--agent",
         help="baseline, sql_analyst (warehouse only), multi_agent or full.",
@@ -147,7 +152,16 @@ def main(
         group = "warehouse"  # it answers from the warehouse only
     if provider:
         settings.llm_provider = provider  # type: ignore[assignment]
-    llm = LLMClient.from_settings()
+    if base_url:  # e.g. vLLM on Modal; the key comes from VLLM_API_KEY in .env
+        def at(name: str) -> LLMClient:
+            return LLMClient(base_url=base_url, api_key=settings.vllm_api_key or "not-needed",
+                             model=name, cache=DiskCache(settings.resolved_cache_dir()))
+        llm = at(model)
+        sql_llm = at(sql_model) if sql_model else None
+    else:
+        llm, sql_llm = LLMClient.from_settings(), None
+    if sql_llm is not None and agent_name not in ("multi_agent", "full"):
+        raise SystemExit("--sql-model needs --agent multi_agent or full")
     if question_set not in QUESTION_SETS:
         raise SystemExit(f"unknown set {question_set!r}; choose from {sorted(QUESTION_SETS)}")
     questions_path = QUESTION_SETS[question_set]
@@ -156,9 +170,11 @@ def main(
         raise SystemExit("no questions selected")
 
     stamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
-    model_slug = llm.model.replace("/", "_").replace(":", "-")
+    model_slug = llm.model.replace("/", "_").replace(":", "-") + (
+        f"-sql-{sql_llm.model}" if sql_llm is not None else "")
+    provider_tag = "vllm" if base_url else settings.llm_provider
     set_tag = "" if question_set == "dev" else question_set
-    parts = (stamp, agent_name, set_tag, settings.llm_provider, model_slug, tag)
+    parts = (stamp, agent_name, set_tag, provider_tag, model_slug, tag)
     run_id = "_".join(p for p in parts if p)
     runs_dir = HERE / "runs" / run_id
     runs_dir.mkdir(parents=True, exist_ok=True)
@@ -169,7 +185,7 @@ def main(
         console.print("[yellow]Uncommitted changes: results will be marked -dirty.[/yellow]")
     if setup_tracing(project=f"{agent_name}-{settings.llm_provider}"):
         console.print(f"Tracing to Phoenix: {settings.phoenix_collector_endpoint}")
-    agent = AGENTS[agent_name](llm)
+    agent = AGENTS[agent_name](llm, sql_llm) if sql_llm is not None else AGENTS[agent_name](llm)
     scores: list[dict[str, Any]] = []
     started = time.monotonic()
     with (runs_dir / "traces.jsonl").open("w") as traces:
@@ -217,8 +233,10 @@ def main(
     meta = {
         "run_id": run_id,
         "agent": DESCRIPTIONS[agent_name],
-        "provider": settings.llm_provider,
+        "provider": provider_tag,
         "model": llm.model,
+        "sql_model": sql_llm.model if sql_llm is not None else llm.model,
+        "base_url": base_url or None,
         "commit": commit,
         "questions": len(questions),
         "question_set": question_set,

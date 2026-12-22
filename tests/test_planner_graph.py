@@ -251,3 +251,10 @@ def test_linked_class_outside_review_categories_is_ignored() -> None:
     q = "How many web sales line items of Women's products were there in 2000?"
     plan, _ = Planner(llm, values).plan(q, ["womens"])  # type: ignore[arg-type]
     assert plan.needs_sql and plan.tpcds_class is None and plan.tpcds_category is None
+
+
+def test_sql_analyst_can_use_its_own_model(sql: SqlRunner) -> None:
+    main, sql_model = ScriptedLLM([]), ScriptedLLM([])
+    agent = MultiAgent(main, sql=sql, schema=FakeSchema(), researcher=FakeResearcher(),  # type: ignore[arg-type]
+                       sql_llm=sql_model)  # type: ignore[arg-type]
+    assert agent.analyst.llm is sql_model and agent.planner.llm is main
