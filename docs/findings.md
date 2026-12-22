@@ -216,3 +216,20 @@ SQL unchanged; five answers were built from the result (W24, H10, H12, H23,
 H24), all correct, and no answer went from right to wrong. The live demo
 still answered the original question wrongly twice before this change; with
 it, the same answer is built from the result.
+
+## F11. Showing the answer writer the query: fixes one misreading, adds another
+
+**Observed:** 2026-12-23, full agent on vLLM (base 7B answers, fine-tuned 7B
+SQL), commit `67952ee`.
+
+The answer writer was given the question and the result rows but not the
+query, so it could not see that "musical" was an Electronics class (F10).
+With the query added to its prompt, it answered the demo question correctly
+on its first draft. Across both question sets the effect was a wash: dev
+answers 94.6% -> 97.3% (C08 fixed), held-out 96.9% -> 93.8% (H18 broken),
+first drafts flagged 2 -> 2 and 5 -> 5. H18 asked which quarter of 2002 had
+the most web revenue; the result said 4, and the answer said "the first
+quarter (Q1)", most likely reading the query's `LIMIT 1`. The reviewer
+missed it: its label check covered text values only, and quarter 1 is an
+exempt small number. The base 7B code model is the weak link for writing
+prose; each piece of context fixes one misreading and can cause another.
