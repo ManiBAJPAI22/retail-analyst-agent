@@ -46,7 +46,7 @@ class NamedLLM(ScriptedLLM):
 
 def client(agent: FakeAgent, replies: list[str] | None = None) -> TestClient:
     llm = NamedLLM(replies or [])
-    return TestClient(create_app(build=lambda: (agent, llm)))  # type: ignore[arg-type,return-value]
+    return TestClient(create_app(build=lambda: (lambda role, user: agent, llm)))  # type: ignore[arg-type,return-value]
 
 
 def test_ask_returns_prose_sql_table_citations_and_reviewer() -> None:
@@ -101,3 +101,32 @@ def test_quota_exhaustion_is_a_503() -> None:
 def test_health_reports_model() -> None:
     with client(FakeAgent()) as c:
         assert c.get("/health").json() == {"status": "ok", "model": "fake-7b", "sessions": 0}
+
+
+def test_role_and_user_reach_the_agent_and_unknown_roles_are_refused() -> None:
+    seen: list[tuple[str, str]] = []
+    agent = FakeAgent()
+
+    def agent_for(role: str, user: str) -> FakeAgent:
+        seen.append((role, user))
+        return agent
+
+    with TestClient(create_app(build=lambda: (agent_for, NamedLLM([])))) as c:  # type: ignore[arg-type,return-value]
+        body = c.post("/ask", json={"question": "Top returned class?", "user": "ana",
+                                    "role": "manager_tx"}).json()
+        default = c.post("/ask", json={"question": "Top returned class?"}).json()
+        bad = c.post("/ask", json={"question": "Top returned class?", "role": "root"})
+    assert body["role"] == "manager_tx" and default["role"] == "analyst"
+    assert seen == [("manager_tx", "ana"), ("analyst", "anonymous")]
+    assert bad.status_code == 422 and "unknown role" in bad.json()["detail"]
+
+
+def test_a_conversation_keeps_its_role() -> None:
+    with client(FakeAgent(), ["Top returned class in 2001"]) as c:  # the follow-up's rewrite
+        sid = c.post("/ask", json={"question": "Top returned class?", "role": "admin"}
+                     ).json()["session_id"]
+        switched = c.post("/ask", json={"question": "And in 2001?", "session_id": sid,
+                                        "role": "analyst"})
+        same = c.post("/ask", json={"question": "And in 2001?", "session_id": sid,
+                                    "role": "admin"})
+    assert switched.status_code == 409 and same.status_code == 200

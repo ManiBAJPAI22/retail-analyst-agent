@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from analyst.agents.baseline import Trace
 from analyst.agents.memory import Agent, ConversationAgent
+from analyst.governance.policy import ROLES
 from analyst.llm.client import LLMClient, QuotaExhausted
 
 MAX_SESSIONS = 100  # oldest conversation is dropped past this
@@ -34,6 +35,10 @@ _SQL_BLOCK = re.compile(r"\s*```sql\n.*?```\s*$", re.S)
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     session_id: str | None = Field(default=None, max_length=64)
+    # Self-declared in this demo (no login): governance shows the enforcement; a real
+    # deployment would take the role from an authentication token.
+    user: str = Field(default="anonymous", min_length=1, max_length=64)
+    role: str = Field(default="analyst", max_length=32)
 
 
 class Table(BaseModel):
@@ -62,6 +67,7 @@ class ReviewerVerdict(BaseModel):
 
 class AskResponse(BaseModel):
     session_id: str
+    role: str
     question: str
     standalone_question: str
     rewritten: bool
@@ -78,7 +84,7 @@ class AskResponse(BaseModel):
     wall_seconds: float
 
 
-def to_response(session_id: str, trace: Trace) -> AskResponse:
+def to_response(session_id: str, trace: Trace, role: str = "analyst") -> AskResponse:
     last = trace.last_ok_sql
     result = None
     if last is not None:
@@ -100,6 +106,7 @@ def to_response(session_id: str, trace: Trace) -> AskResponse:
         verdict.issues = [] if reviews[-1].ok else reviews[-1].output.split("; ")
     return AskResponse(
         session_id=session_id,
+        role=role,
         question=trace.question,
         standalone_question=trace.notes.get("standalone_question", trace.question),
         rewritten=bool(trace.notes.get("rewritten")),
@@ -117,23 +124,48 @@ def to_response(session_id: str, trace: Trace) -> AskResponse:
     )
 
 
-def default_build() -> tuple[Agent, LLMClient]:
+AgentFor = Callable[[str, str], Agent]  # (role, user) -> the agent to answer with
+
+
+def default_build() -> tuple[AgentFor, LLMClient]:
+    """One agent per role, each on its own governed SQL connection.
+
+    The schema index and the review search are shared: they read no
+    governed data (table layouts and reviews).
+    """
     from analyst.agents.graph import MultiAgent  # heavy: loads schema index and models
+    from analyst.agents.researcher import Researcher
+    from analyst.governance.runner import GovernedSqlRunner
+    from analyst.tools.schema_index import SchemaIndex
+    from analyst.tools.sql import SqlRunner
     from analyst.tracing import setup_tracing
 
     setup_tracing("retail-analyst-api")
     llm = LLMClient.from_settings()
-    return MultiAgent(llm, reviewer=True), llm
+    schema, researcher = SchemaIndex(SqlRunner()), Researcher()
+    agents: dict[str, tuple[MultiAgent, GovernedSqlRunner]] = {}
+
+    def agent_for(role: str, user: str) -> Agent:
+        if role not in agents:
+            runner = GovernedSqlRunner(ROLES[role])
+            agents[role] = (MultiAgent(llm, sql=runner, schema=schema, researcher=researcher,
+                                       reviewer=True), runner)
+        agent, runner = agents[role]
+        runner.user = user  # requests are answered one at a time (see the lock below)
+        return agent
+
+    return agent_for, llm
 
 
-def create_app(build: Callable[[], tuple[Agent, LLMClient]] = default_build) -> FastAPI:
+def create_app(build: Callable[[], tuple[AgentFor, LLMClient]] = default_build) -> FastAPI:
     state: dict[str, Any] = {}
     sessions: OrderedDict[str, ConversationAgent] = OrderedDict()
+    session_roles: dict[str, str] = {}
     lock = threading.Lock()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        state["agent"], state["llm"] = build()
+        state["agent_for"], state["llm"] = build()
         yield
 
     app = FastAPI(title="Retail analyst agent", lifespan=lifespan)
@@ -148,25 +180,33 @@ def create_app(build: Callable[[], tuple[Agent, LLMClient]] = default_build) -> 
         question = req.question.strip()
         if not question:
             raise HTTPException(422, "question is empty")
+        if req.role not in ROLES:
+            raise HTTPException(422, f"unknown role {req.role!r}; one of {sorted(ROLES)}")
         with lock:
             sid = req.session_id or uuid.uuid4().hex
+            if session_roles.get(sid, req.role) != req.role:
+                # Memory must not carry what one role saw into another role's answers.
+                raise HTTPException(409, "a conversation keeps the role it started with")
+            agent = state["agent_for"](req.role, req.user)
             convo = sessions.get(sid)
             if convo is None:
-                convo = ConversationAgent(state["agent"], state["llm"])
-                sessions[sid] = convo
+                convo = ConversationAgent(agent, state["llm"])
+                sessions[sid], session_roles[sid] = convo, req.role
                 while len(sessions) > MAX_SESSIONS:
-                    sessions.popitem(last=False)
+                    old_sid, _ = sessions.popitem(last=False)
+                    session_roles.pop(old_sid, None)
             sessions.move_to_end(sid)
             try:
                 trace = convo.ask(question)
             except QuotaExhausted as e:
                 raise HTTPException(503, f"model quota exhausted: {e}") from e
-        return to_response(sid, trace)
+        return to_response(sid, trace, req.role)
 
     @app.delete("/sessions/{session_id}")
     def reset(session_id: str) -> dict[str, bool]:
         with lock:
             existed = sessions.pop(session_id, None) is not None
+            session_roles.pop(session_id, None)
         return {"reset": existed}
 
     return app

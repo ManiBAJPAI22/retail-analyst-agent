@@ -16,6 +16,13 @@ API_URL = os.environ.get("ANALYST_API_URL", "http://127.0.0.1:8000")
 PHOENIX_URL = os.environ.get("PHOENIX_UI_URL", "http://127.0.0.1:6006")
 TIMEOUT_S = 300.0  # a local 7B model can take a minute on a combined question
 
+ROLE_HELP = {
+    "analyst": "all rows, personal data masked",
+    "manager_tx": "Texas customers only",
+    "manager_ga": "Georgia customers only",
+    "admin": "everything",
+}
+
 EXAMPLES = [
     "Which 5 item classes had the most store returns in 2002?",
     "What do customers say about portable electronics with low ratings?",
@@ -30,7 +37,9 @@ def _md(text: str) -> str:
 
 
 def ask(question: str) -> dict[str, Any]:
-    payload = {"question": question, "session_id": st.session_state.get("session_id")}
+    payload = {"question": question, "session_id": st.session_state.get("session_id"),
+               "user": st.session_state.get("user") or "anonymous",
+               "role": st.session_state.get("role", "analyst")}
     r = httpx.post(f"{API_URL}/ask", json=payload, timeout=TIMEOUT_S)
     if r.status_code != 200:
         detail = r.json().get("detail", r.text) if r.headers.get(
@@ -51,6 +60,7 @@ def new_conversation() -> None:
 
 
 def show_answer(body: dict[str, Any]) -> None:
+    st.caption(f"Answered as role `{body['role']}`")
     if body["rewritten"]:
         st.caption(f"Understood as: {body['standalone_question']}")
     st.markdown(_md(body["answer"]))
@@ -107,6 +117,11 @@ def main() -> None:
         except httpx.HTTPError:
             st.error(f"API not reachable at {API_URL}")
         st.button("New conversation", on_click=new_conversation)
+        st.subheader("Access")
+        st.text_input("Your name", key="user", on_change=new_conversation)
+        st.selectbox("Role", ROLE_HELP, key="role", on_change=new_conversation,
+                     format_func=lambda r: f"{r}: {ROLE_HELP[r]}")
+        st.caption("Self-declared in this demo; changing it starts a new conversation.")
         st.subheader("Try")
         for q in EXAMPLES:
             if st.button(q, width="stretch"):
