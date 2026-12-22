@@ -125,7 +125,8 @@ def _numbers_in(text: str) -> list[tuple[float, int]]:
 
 
 _DECREASE = re.compile(
-    r"\b(decreas\w*|declin\w*|fell|fall\w*|dropp?\w*|down|lower|shrank|reduc\w*)\b", re.I
+    r"\b(decreas\w*|declin\w*|fell|fall\w*|dropp?\w*|down|lower|shrank|reduc\w*|"
+    r"loss|lost|negative|deficit)\b", re.I
 )
 
 

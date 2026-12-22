@@ -36,7 +36,8 @@ from analyst.tracing import setup_tracing, span
 from eval.scoring import score, summarize
 
 HERE = Path(__file__).parent
-QUESTIONS = HERE / "questions.jsonl"
+QUESTIONS = HERE / "questions.jsonl"  # the dev set
+QUESTION_SETS = {"dev": QUESTIONS, "heldout": HERE / "heldout.jsonl"}
 console = Console()
 AGENTS: dict[str, Any] = {
     "baseline": BaselineAgent,
@@ -68,8 +69,8 @@ def _git_commit() -> str:
         return "unknown"
 
 
-def load_questions(ids: str, group: str) -> list[dict[str, Any]]:
-    qs = [json.loads(line) for line in QUESTIONS.read_text().splitlines() if line.strip()]
+def load_questions(ids: str, group: str, path: Path = QUESTIONS) -> list[dict[str, Any]]:
+    qs = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
     if ids:
         wanted = {i.strip() for i in ids.split(",")}
         qs = [q for q in qs if q["id"] in wanted]
@@ -90,7 +91,7 @@ def render_markdown(meta: dict[str, Any], summary: dict[str, Any]) -> str:
         f"- Agent: {meta['agent']}",
         f"- Model: `{meta['model']}` via {meta['provider']}",
         f"- Commit: `{meta['commit']}`, questions sha256 `{meta['questions_sha256'][:12]}`",
-        f"- Questions: {meta['questions']}",
+        f"- Questions: {meta['questions']} ({meta.get('question_set', 'dev')} set)",
         "",
         "| Group | Qs | SQL exec acc. | Answer acc. | Used SQL | P@10 | R@10 | Cited | "
         "Citations valid | Completed | p50 s | p95 s | Recovered calls |",
@@ -126,6 +127,7 @@ def main(
     ids: str = typer.Option("", help="Comma-separated question IDs to run."),
     group: str = typer.Option("", help="warehouse, reviews or both."),
     tag: str = typer.Option("", help="Optional label added to the run id."),
+    question_set: str = typer.Option("dev", "--set", help="dev or heldout."),
     agent_name: str = typer.Option(
         "baseline", "--agent",
         help="baseline, sql_analyst (warehouse only), multi_agent or full.",
@@ -138,13 +140,18 @@ def main(
     if provider:
         settings.llm_provider = provider  # type: ignore[assignment]
     llm = LLMClient.from_settings()
-    questions = load_questions(ids, group)
+    if question_set not in QUESTION_SETS:
+        raise SystemExit(f"unknown set {question_set!r}; choose from {sorted(QUESTION_SETS)}")
+    questions_path = QUESTION_SETS[question_set]
+    questions = load_questions(ids, group, questions_path)
     if not questions:
         raise SystemExit("no questions selected")
 
     stamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
     model_slug = llm.model.replace("/", "_").replace(":", "-")
-    run_id = "_".join(p for p in (stamp, agent_name, settings.llm_provider, model_slug, tag) if p)
+    set_tag = "" if question_set == "dev" else question_set
+    parts = (stamp, agent_name, set_tag, settings.llm_provider, model_slug, tag)
+    run_id = "_".join(p for p in parts if p)
     runs_dir = HERE / "runs" / run_id
     runs_dir.mkdir(parents=True, exist_ok=True)
     (HERE / "results").mkdir(exist_ok=True)
@@ -199,7 +206,8 @@ def main(
         "model": llm.model,
         "commit": commit,
         "questions": len(questions),
-        "questions_sha256": hashlib.sha256(QUESTIONS.read_bytes()).hexdigest(),
+        "question_set": question_set,
+        "questions_sha256": hashlib.sha256(questions_path.read_bytes()).hexdigest(),
         "subset": ids or group or "all",
         "finished_at": datetime.now(tz=UTC).isoformat(),
         "run_seconds": round(time.monotonic() - started, 1),

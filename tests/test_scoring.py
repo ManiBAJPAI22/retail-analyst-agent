@@ -170,3 +170,10 @@ def test_negative_change_may_be_stated_with_a_decrease_word() -> None:
     assert value_in_answer(-1.69, "Revenue fell 1.69%.")
     assert value_in_answer(-1.69, "Revenue changed by -1.69%.")
     assert not value_in_answer(-1.69, "Revenue increased by 1.69%.")  # wrong direction
+
+
+def test_negative_profit_may_be_stated_as_a_loss() -> None:
+    # Held-out H13: the gold profit is -797870.59.
+    assert value_in_answer(-797870.59, "Catalog Jewelry made a loss of $797,870.59 in 2002.")
+    assert value_in_answer(-797870.59, "Profit was negative: 797,870.59.")
+    assert not value_in_answer(-797870.59, "Catalog Jewelry earned $797,870.59 in 2002.")

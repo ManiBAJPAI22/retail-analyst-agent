@@ -18,7 +18,8 @@ label column, so the file is identical on every build. The build fails if the
 N-th and (N+1)-th rows tie on `rank_by` (the set itself would be ambiguous); ties
 inside the top N switch off order checking for that question.
 
-    uv run python -m eval.build_questions
+    uv run python -m eval.build_questions            # dev set (this file)
+    uv run python -m eval.build_questions --set heldout  # eval/heldout_questions.py
 """
 
 from __future__ import annotations
@@ -288,22 +289,33 @@ def build_one(con: duckdb.DuckDBPyConnection, q: dict[str, Any]) -> dict[str, An
     return out
 
 
+SETS = {"dev": OUT, "heldout": Path(__file__).with_name("heldout.jsonl")}
+
+
 @app.command()
-def main() -> None:
-    ids = [q["id"] for q in QUESTIONS]
+def main(
+    question_set: str = typer.Option("dev", "--set", help="dev (this file) or heldout."),
+) -> None:
+    if question_set not in SETS:
+        raise SystemExit(f"unknown set {question_set!r}; choose from {sorted(SETS)}")
+    questions = QUESTIONS
+    if question_set == "heldout":
+        from eval.heldout_questions import QUESTIONS as questions
+    out = SETS[question_set]
+    ids = [q["id"] for q in questions]
     assert len(ids) == len(set(ids)), "duplicate question ids"
     con = duckdb.connect(str(settings.resolved_warehouse_path()), read_only=True)
     try:
-        built = [build_one(con, q) for q in QUESTIONS]
+        built = [build_one(con, q) for q in questions]
         revision = con.execute("SELECT any_value(revision) FROM reviews_manifest").fetchone()[0]
     finally:
         con.close()
     meta = {"built_at": datetime.now(tz=UTC).isoformat(), "reviews_revision": revision}
-    with OUT.open("w") as f:
+    with out.open("w") as f:
         for q in built:
             f.write(json.dumps({**q, "built": meta}) + "\n")
 
-    table = Table(title=f"{len(built)} questions -> {OUT.name}")
+    table = Table(title=f"{len(built)} questions -> {out.name}")
     for col in ("id", "group", "gold rows", "answer values", "gold reviews"):
         table.add_column(col)
     for q in built:

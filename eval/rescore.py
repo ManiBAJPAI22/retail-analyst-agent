@@ -22,7 +22,7 @@ import typer
 from rich.console import Console
 
 from analyst.tools.sql import SqlRunner
-from eval.run_eval import HERE, QUESTIONS, _git_commit, render_markdown
+from eval.run_eval import HERE, QUESTION_SETS, _git_commit, render_markdown
 from eval.scoring import score, summarize
 
 console = Console()
@@ -35,14 +35,15 @@ def main(run_id: str) -> None:
     traces_path = HERE / "runs" / run_id / "traces.jsonl"
     result = json.loads(result_path.read_text())
     meta = result["meta"]
-    current_sha = hashlib.sha256(QUESTIONS.read_bytes()).hexdigest()
+    questions_path = QUESTION_SETS[meta.get("question_set", "dev")]
+    current_sha = hashlib.sha256(questions_path.read_bytes()).hexdigest()
     if meta["questions_sha256"] != current_sha:
         raise SystemExit(
             f"{run_id} answered a different question file "
             f"({meta['questions_sha256'][:12]} vs {current_sha[:12]}); not re-scoring."
         )
     questions = {
-        q["id"]: q for q in (json.loads(line) for line in QUESTIONS.read_text().splitlines())
+        q["id"]: q for q in (json.loads(line) for line in questions_path.read_text().splitlines())
     }
     runner = SqlRunner()
     scores: list[dict[str, Any]] = []
