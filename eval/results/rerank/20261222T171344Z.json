@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "questions": 39,
+    "candidates": 50,
+    "k": 10,
+    "fine_tuned": false
+  },
+  "rows": [
+    {
+      "setting": "hybrid search only",
+      "precision_at_10": 0.2513,
+      "precision_at_10_dev": 0.2708,
+      "precision_at_10_heldout": 0.22,
+      "rerank_seconds_per_question": null
+    },
+    {
+      "setting": "base reranker",
+      "precision_at_10": 0.2538,
+      "precision_at_10_dev": 0.2958,
+      "precision_at_10_heldout": 0.1867,
+      "rerank_seconds_per_question": 3.484
+    }
+  ]
+}

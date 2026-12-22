@@ -40,13 +40,19 @@ GPU = "H100"
 app = modal.App(APP)
 volume = modal.Volume.from_name(APP, create_if_missing=True)
 
-train_image = (
+_train_deps = (
     modal.Image.debian_slim(python_version="3.12")
     .uv_pip_install(
         "torch==2.16.0", "transformers==5.27.1", "peft==0.22.0", "trl==1.20.0",
         "accelerate==1.16.0", "datasets==5.2.0", "typer>=0.12",
     )
     .env({"HF_HOME": "/vol/hf", "TOKENIZERS_PARALLELISM": "false"})
+)
+# Local source goes last: Modal adds it at container start, after the built layers.
+train_image = _train_deps.add_local_python_source("training")
+
+reranker_image = (
+    _train_deps.uv_pip_install("sentence-transformers==6.3.0")
     .add_local_python_source("training")
 )
 
@@ -84,3 +90,23 @@ def serve() -> None:
         "--max-lora-rank", str(LORA_RANK), "--max-model-len", "8192",
         "--api-key", os.environ["VLLM_API_KEY"], "--host", "0.0.0.0", "--port", "8000",
     ])
+
+
+@app.function(image=reranker_image, gpu=GPU, volumes={"/vol": volume}, timeout=3600)
+def reranker(epochs: float = 1.0, batch: int = 16) -> list[dict]:
+    """Fine-tune the review reranker, then score base and fine-tuned on the exported candidates."""
+    import json
+    from pathlib import Path
+
+    from training.rerank_score import score
+
+    out = "/vol/adapters/reranker-ft"
+    subprocess.run(["python", "-m", "training.train_reranker", "--pairs",
+                    "/vol/data/rerank_pairs.jsonl", "--out", out, "--epochs", str(epochs),
+                    "--batch", str(batch)], check=True)
+    volume.commit()
+    candidates = json.loads(Path("/vol/data/rerank_candidates.json").read_text())
+    rows = score(candidates, {"base reranker": "BAAI/bge-reranker-base",
+                              "fine-tuned reranker": out})
+    print("RERANK_RESULTS " + json.dumps(rows))  # captured by the local run's log
+    return rows

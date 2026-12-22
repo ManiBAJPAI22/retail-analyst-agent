@@ -324,3 +324,23 @@ Two process slips along the way: a job started with a shell `&` gave no
 completion notice, and the command that stopped it matched the proper
 background job's command line too and stopped that one; the loading process
 itself survived, so nothing was loaded twice.
+
+### C24. A fine-tuned reranker that made ranking worse
+
+`BAAI/bge-reranker-base` was fine-tuned on 1,692 question/review pairs: for
+reviews from the 1-million sample, the local 7B wrote one question each
+(generic ones, 307, were dropped), with two hard negatives from dense search
+and one random. Trained for one epoch with in-batch negatives, it took 49
+seconds on a Modal H100; on this laptop it first ran out of GPU memory and
+then, at a smaller batch, crawled at 46 seconds a step while the machine
+swapped.
+
+On the 39 review questions, re-ordering hybrid search's top 50: hybrid
+alone 25.1%, base reranker 25.4%, fine-tuned 20.5% precision@10 (the base
+reranker scored the same on the laptop and on Modal, so the drop is the
+fine-tuning's). Likely cause, not yet tested: each training question was
+written from one review and trained to find that review, while other
+reviews on the same topic counted as negatives; the evaluation questions are
+broad and have many relevant reviews. Worth trying next: questions written
+for a topic with several positives, or removing negatives that share the
+question's product class.

@@ -47,3 +47,7 @@ training/data/*.jsonl
 data/audit/
 data/qdrant_server/
 .qdrant-initialized
+
+# Trained models (the reranker is saved here; the SQL adapter lives on the Modal volume)
+adapters/
+training/data/rerank_candidates.json

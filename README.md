@@ -183,7 +183,19 @@ full-precision originals on disk for rescoring.
 | **int8 scalar, rescored, oversampling 2** | **0.961** | 1.8 ms / 2.4 ms | **384 MB** |
 | Binary, rescored, oversampling 8 | 0.769 | 2.4 ms / 3.0 ms | 48 MB |
 | Binary, no rescoring | 0.399 | 1.1 ms / 1.3 ms | 48 MB |
-| + fine-tuned reranker | | | |
+
+Reranking, measured separately: each review question's top 50 from hybrid
+search over the agents' 100,000 reviews, unfiltered, re-ordered; precision@10
+against the keyword-rule gold sets (39 questions).
+
+| Reranking | Precision@10 | Time per question (H100) |
+|---|---|---|
+| Hybrid search only | 25.1% | |
+| Base reranker (`bge-reranker-base`) | 25.4% | 0.07 s |
+| Fine-tuned reranker | 20.5% | 0.06 s |
+
+The fine-tuned reranker made ranking worse; why is discussed in
+[docs/challenges.md](docs/challenges.md) C24.
 
 int8 with rescoring over twice the candidates matches full precision at a
 quarter of the memory; binary quantization loses too much on 384-dimension
