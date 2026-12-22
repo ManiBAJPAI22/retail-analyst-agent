@@ -149,3 +149,27 @@ a result value but is one edit away from exactly one result value is
 replaced with that value, and the repair is recorded in the trace
 (`label_repairs`). Tokens near two values, or further away, are left for the
 reviewer to flag.
+
+## F7. The 7B corrected a typo in a data value, so the answer no longer matched it
+
+**Observed:** 2026-12-22, full agent (commit `b004e96`), held-out question H24.
+
+TPC-DS spells one return reason "Not the product that was ordred". The
+query returned that value correctly; the answer quoted it as "Not the
+product that was ordered". A reader would not mind, but any exact match on
+the value (the scorer's, or a downstream join on the text) fails. The
+reviewer's label check did not catch it either. Generated text should not
+be trusted to reproduce data values verbatim, even when asked to.
+
+## F8. The 7B reported a percentage as if it were a fraction
+
+**Observed:** 2026-12-22, full agent (commit `b004e96`), held-out question H19.
+
+The query computed the percentage change in catalog revenue directly
+(`... * 100`) and returned 0.8949. The answer said revenue "increased by
+89.49%": the model treated the already-scaled value as a fraction and
+multiplied by 100 again. The reviewer flagged the unsupported number; its
+one rewrite repeated it. Not fixed: found on the held-out set, which is not
+used for tuning. A fix to test on the dev set: name the unit in the result
+column (`pct_change`) and tell the answer step that columns named `pct`
+are already percentages.

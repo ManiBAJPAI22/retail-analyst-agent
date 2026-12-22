@@ -156,3 +156,43 @@ count column, which the strict scorer marks wrong. The rule was reverted
 Lesson for the 7B: a rule in the prompt is not a fix until a run shows it
 changed the targeted queries and nothing else. Every prompt change re-rolls
 every query that sees it.
+
+### C15. A crash only the held-out set could find
+
+The first full-agent run on the held-out set stopped at question 25 of 40.
+"How many web sales line items of Women's products..." made value linking
+match the warehouse class `womens`, from a category with no reviews; the
+planner looked that class up in its map of review classes and raised
+`KeyError`, and the exception ended the whole run. No dev question names a
+class outside Electronics and Home, so the dev set could not have caught it.
+
+Fixes (`8ef5b5c`): the planner ignores linked classes it has no reviews for
+(with a regression test that fails on the old code), and the eval runner now
+scores a question whose agent raises as a failed answer and carries on, so
+one crash no longer discards a run. The held-out run was then repeated in
+full.
+
+### C16. How much of the dev-set accuracy carries over
+
+Held-out set: 40 questions written after the dev failures were studied and
+committed before any agent ran on them (`4ac383c`). Local 7B, same models:
+
+| | Dev SQL | Dev answer | Held-out SQL | Held-out answer |
+|---|---|---|---|---|
+| Baseline (single agent) | 13.5% | 13.5% | 15.6% | 25.0% |
+| Full system | 86.5% | 86.5% | 81.2% | 81.2% |
+
+The full system loses about 5 points on unseen questions; its lead over the
+baseline holds (65.6 points SQL, 56.2 points answers). Retrieval held too:
+P@10 82.5% dev, 82.7% held-out; citations 100% valid on both.
+
+The 8 held-out failures split into model mistakes and strict scoring.
+Model mistakes: order lines counted instead of distinct orders (H05);
+single sale lines ranked instead of totals per item (H12); a percentage
+read as a fraction and multiplied by 100 again (H19, finding F8); "value of
+returns" read as the amount including tax (H38, arguably a definition
+question). Strict scoring: the right label returned without its count
+column (H14, H21, H24), a class named in the plural (H23: "newborns" for
+`newborn`), and a typo in the data silently corrected in the answer (H24,
+finding F7). Per the held-out rule none of these was used to change the
+agents.
