@@ -258,3 +258,19 @@ def test_sql_analyst_can_use_its_own_model(sql: SqlRunner) -> None:
     agent = MultiAgent(main, sql=sql, schema=FakeSchema(), researcher=FakeResearcher(),  # type: ignore[arg-type]
                        sql_llm=sql_model)  # type: ignore[arg-type]
     assert agent.analyst.llm is sql_model and agent.planner.llm is main
+
+
+def test_with_reviews_off_the_data_part_is_answered_and_review_search_skipped(
+        sql: SqlRunner) -> None:
+    llm = ScriptedLLM([_plan_json(needs_sql=True, needs_reviews=True, review_query="complaints",
+                                  review_class_from_sql=True),
+                       "```sql\nSELECT i_class, n FROM sales ORDER BY n DESC LIMIT 1\n```",
+                       "musical had 58 returns. Review search is not available here."])
+    researcher = FakeResearcher()
+    agent = MultiAgent(llm, sql=sql, schema=FakeSchema(), researcher=researcher,  # type: ignore[arg-type]
+                       reviews_enabled=False)
+    q = "Which class had the most returns, and what do customers complain about?"
+    trace = agent.run(q)
+    assert researcher.calls == [] and trace.retrieved_ids == []
+    assert llm.seen[1][-1]["content"] == "Which class had the most returns?"  # data part only
+    assert "not available in this hosted demo" in llm.seen[2][-1]["content"]

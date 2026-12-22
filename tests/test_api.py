@@ -100,7 +100,8 @@ def test_quota_exhaustion_is_a_503() -> None:
 
 def test_health_reports_model() -> None:
     with client(FakeAgent()) as c:
-        assert c.get("/health").json() == {"status": "ok", "model": "fake-7b", "sessions": 0}
+        assert c.get("/health").json() == {"status": "ok", "model": "fake-7b", "sessions": 0,
+                                           "reviews_enabled": True, "daily_question_cap": None}
 
 
 def test_role_and_user_reach_the_agent_and_unknown_roles_are_refused() -> None:
@@ -130,3 +131,14 @@ def test_a_conversation_keeps_its_role() -> None:
         same = c.post("/ask", json={"question": "And in 2001?", "session_id": sid,
                                     "role": "admin"})
     assert switched.status_code == 409 and same.status_code == 200
+
+
+def test_daily_question_cap(monkeypatch: Any) -> None:
+    from analyst.config import settings
+
+    monkeypatch.setattr(settings, "demo_daily_questions", 2)
+    with client(FakeAgent()) as c:
+        codes = [c.post("/ask", json={"question": f"Top returned class {i}?"}).status_code
+                 for i in range(3)]
+        last = c.post("/ask", json={"question": "Top returned class?"})
+    assert codes == [200, 200, 429] and "daily limit of 2" in last.json()["detail"]

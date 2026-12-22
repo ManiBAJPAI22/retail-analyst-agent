@@ -17,6 +17,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -25,6 +26,7 @@ from pydantic import BaseModel, Field
 from analyst.agents.baseline import Trace
 from analyst.agents.cache import AnswerCache
 from analyst.agents.memory import Agent, ConversationAgent
+from analyst.config import settings
 from analyst.governance.policy import ROLES
 from analyst.llm.client import LLMClient, QuotaExhausted
 
@@ -145,6 +147,11 @@ def default_build() -> tuple[AgentFor, LLMClient]:
 
     setup_tracing("retail-analyst-api")
     llm = LLMClient.from_settings()
+    sql_llm = None
+    if settings.llm_provider == "vllm":  # the fine-tuned adapter answers the SQL role
+        sql_llm = LLMClient(base_url=settings.vllm_base_url,
+                            api_key=settings.vllm_api_key or "not-needed",
+                            model=settings.vllm_sql_model, cache=llm.cache)
     schema, researcher = SchemaIndex(SqlRunner()), Researcher()
     agents: dict[str, tuple[AnswerCache, GovernedSqlRunner]] = {}
 
@@ -152,7 +159,8 @@ def default_build() -> tuple[AgentFor, LLMClient]:
         if role not in agents:
             runner = GovernedSqlRunner(ROLES[role])
             multi = MultiAgent(llm, sql=runner, schema=schema, researcher=researcher,
-                               reviewer=True)
+                               reviewer=True, sql_llm=sql_llm,
+                               reviews_enabled=settings.reviews_enabled)
             agents[role] = (AnswerCache(multi), runner)  # one cache per role
         cached, runner = agents[role]
         runner.user = user  # requests are answered one at a time (see the lock below)
@@ -166,6 +174,7 @@ def create_app(build: Callable[[], tuple[AgentFor, LLMClient]] = default_build) 
     sessions: OrderedDict[str, ConversationAgent] = OrderedDict()
     session_roles: dict[str, str] = {}
     lock = threading.Lock()
+    asked_today: dict[str, int] = {}  # UTC date -> questions asked (the hosted demo's cap)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -177,7 +186,9 @@ def create_app(build: Callable[[], tuple[AgentFor, LLMClient]] = default_build) 
     @app.get("/health")
     def health() -> dict[str, Any]:
         llm: LLMClient = state["llm"]
-        return {"status": "ok", "model": llm.model, "sessions": len(sessions)}
+        return {"status": "ok", "model": llm.model, "sessions": len(sessions),
+                "reviews_enabled": settings.reviews_enabled,
+                "daily_question_cap": settings.demo_daily_questions or None}
 
     @app.post("/ask", response_model=AskResponse)
     def ask(req: AskRequest) -> AskResponse:
@@ -187,6 +198,15 @@ def create_app(build: Callable[[], tuple[AgentFor, LLMClient]] = default_build) 
         if req.role not in ROLES:
             raise HTTPException(422, f"unknown role {req.role!r}; one of {sorted(ROLES)}")
         with lock:
+            if cap := settings.demo_daily_questions:
+                today = datetime.now(tz=UTC).date().isoformat()
+                if today not in asked_today:  # a new day: forget the old count
+                    asked_today.clear()
+                    asked_today[today] = 0
+                if asked_today[today] >= cap:
+                    raise HTTPException(429, f"the demo's daily limit of {cap} questions is "
+                                             "reached; it resets at midnight UTC")
+                asked_today[today] += 1
             sid = req.session_id or uuid.uuid4().hex
             if session_roles.get(sid, req.role) != req.role:
                 # Memory must not carry what one role saw into another role's answers.

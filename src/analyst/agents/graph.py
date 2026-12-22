@@ -54,6 +54,7 @@ class State(TypedDict, total=False):
     review_class: str | None
     answer: str
     draft: str  # the answer prose, without the appended SQL
+    reviews_unavailable: bool  # the plan wanted reviews, but review search is switched off
     label_repairs: list[str]  # opaque result values the model retyped wrongly, fixed
     review_round: int
     feedback: list[str]
@@ -78,9 +79,11 @@ class MultiAgent:
         researcher: Researcher | None = None,
         reviewer: bool = False,
         sql_llm: LLMClient | None = None,
+        reviews_enabled: bool = True,
     ) -> None:
         self.llm = llm
         self.reviewer = reviewer
+        self.reviews_enabled = reviews_enabled
         self.sql = sql or SqlRunner()
         self.schema = schema or SchemaIndex(self.sql)
         # The SQL analyst may use its own model (for example the fine-tuned one on vLLM).
@@ -97,13 +100,19 @@ class MultiAgent:
         with span("planner", "CHAIN", input_value=q) as s:
             plan, reply = self.planner.plan(q, linked)
             set_output(s, plan.to_dict())
-        return {"plan": plan, "llm": [*state.get("llm", []), reply]}
+        update: State = {"plan": plan, "llm": [*state.get("llm", []), reply]}
+        if plan.needs_reviews and not self.reviews_enabled:
+            plan.needs_reviews = False  # hosted demo: answer the data part, say why not more
+            plan.review_class_from_sql = False
+            update["reviews_unavailable"] = True
+        return update
 
     def _sql(self, state: State) -> State:
         plan = state["plan"]
         q = state["question"]
         # The analyst gets only the figures part of a combined question.
-        analysis = self.analyst.analyze(data_part(q) if plan.needs_reviews else q)
+        combined = plan.needs_reviews or state.get("reviews_unavailable", False)
+        analysis = self.analyst.analyze(data_part(q) if combined else q)
         update: State = {"analysis": analysis, "llm": [*state["llm"], *analysis.llm_results]}
         if plan.review_class_from_sql and analysis.final and analysis.final.rows:
             first = str(analysis.final.rows[0][0])
@@ -132,6 +141,10 @@ class MultiAgent:
             scope = research.filters.tpcds_class if research.filters else state.get("review_class")
             header = f"Customer reviews{f' (class: {scope})' if scope else ''}:"
             parts.append(f"{header}\n{research.passages() if research.hits else '(none found)'}")
+        if state.get("reviews_unavailable"):
+            parts.append("Customer reviews are not available in this hosted demo. If the "
+                         "question asks what customers say, answer the data part and say "
+                         "in one sentence that review search is not available here.")
         if feedback := state.get("feedback"):
             # Revision round: same evidence, plus the previous answer and its problems.
             parts.append(

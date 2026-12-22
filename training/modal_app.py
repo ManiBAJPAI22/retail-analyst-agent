@@ -75,6 +75,15 @@ def train(epochs: float = 2.0, max_steps: int = -1, out: str = "sql-lora") -> No
         volume.commit()  # keep the HF cache (and any adapter) even if training fails
 
 
+def _vllm_command() -> list[str]:
+    return [
+        "vllm", "serve", BASE_MODEL, "--served-model-name", "base",
+        "--enable-lora", "--lora-modules", "sql=/vol/adapters/sql-lora",
+        "--max-lora-rank", str(LORA_RANK), "--max-model-len", "8192",
+        "--api-key", os.environ["VLLM_API_KEY"], "--host", "0.0.0.0", "--port", "8000",
+    ]
+
+
 @app.function(
     image=vllm_image, gpu=GPU, volumes={"/vol": volume}, timeout=3600,
     scaledown_window=300,  # stop the GPU 5 minutes after the last request
@@ -83,13 +92,23 @@ def train(epochs: float = 2.0, max_steps: int = -1, out: str = "sql-lora") -> No
 @modal.concurrent(max_inputs=32)
 @modal.web_server(port=8000, startup_timeout=1200)
 def serve() -> None:
-    """OpenAI-compatible vLLM server: model "base" and LoRA adapter "sql"."""
-    subprocess.Popen([
-        "vllm", "serve", BASE_MODEL, "--served-model-name", "base",
-        "--enable-lora", "--lora-modules", "sql=/vol/adapters/sql-lora",
-        "--max-lora-rank", str(LORA_RANK), "--max-model-len", "8192",
-        "--api-key", os.environ["VLLM_API_KEY"], "--host", "0.0.0.0", "--port", "8000",
-    ])
+    """OpenAI-compatible vLLM server: model "base" and LoRA adapter "sql" (measurements)."""
+    subprocess.Popen(_vllm_command())
+
+
+# The public demo's server: a 24 GB L4 (about a fifth of the H100's rate), never more
+# than one container, asleep two minutes after the last request. Together with the API's
+# daily question cap this bounds what visitors can spend.
+@app.function(
+    image=vllm_image, gpu="L4", volumes={"/vol": volume}, timeout=3600,
+    scaledown_window=120, max_containers=1,
+    secrets=[modal.Secret.from_name("vllm-key")],
+)
+@modal.concurrent(max_inputs=8)
+@modal.web_server(port=8000, startup_timeout=1200)
+def serve_demo() -> None:
+    """The same server as `serve`, sized and capped for the hosted demo."""
+    subprocess.Popen(_vllm_command())
 
 
 @app.function(image=reranker_image, gpu=GPU, volumes={"/vol": volume}, timeout=3600)

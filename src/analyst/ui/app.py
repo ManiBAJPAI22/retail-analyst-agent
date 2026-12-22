@@ -23,6 +23,12 @@ ROLE_HELP = {
     "admin": "everything",
 }
 
+WAREHOUSE_EXAMPLES = [
+    "Which 5 item classes had the most store returns in 2002?",
+    "By what percentage did catalog revenue change from 2000 to 2001?",
+    "Which 3 product categories sold the most units on the website in 2001?",
+]
+
 EXAMPLES = [
     "Which 5 item classes had the most store returns in 2002?",
     "What do customers say about portable electronics with low ratings?",
@@ -111,9 +117,16 @@ def main() -> None:
         st.header("Retail analyst agent")
         st.write("Ask about TPC-DS sales and returns, or what Amazon reviewers say. "
                  "Follow-ups such as *And in 2001?* use the conversation.")
+        health: dict[str, Any] = {}
         try:
             health = httpx.get(f"{API_URL}/health", timeout=5).json()
             st.caption(f"API up · model `{health['model']}`")
+            if not health.get("reviews_enabled", True):
+                st.info("Hosted demo: warehouse questions only. Review search is switched "
+                        "off here; the project's README shows it.")
+            if cap := health.get("daily_question_cap"):
+                st.caption(f"Limited to {cap} questions a day. The first answer after a pause "
+                           "takes a few minutes while the GPU wakes up.")
         except httpx.HTTPError:
             st.error(f"API not reachable at {API_URL}")
         st.button("New conversation", on_click=new_conversation)
@@ -123,7 +136,7 @@ def main() -> None:
                      format_func=lambda r: f"{r}: {ROLE_HELP[r]}")
         st.caption("Self-declared in this demo; changing it starts a new conversation.")
         st.subheader("Try")
-        for q in EXAMPLES:
+        for q in (EXAMPLES if health.get("reviews_enabled", True) else WAREHOUSE_EXAMPLES):
             if st.button(q, width="stretch"):
                 st.session_state["pending"] = q
         st.markdown(f"[Traces in Phoenix]({PHOENIX_URL})")
