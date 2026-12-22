@@ -185,6 +185,9 @@ class Planner:
 
     def _check(self, plan: Plan, linked_classes: list[str]) -> Plan:
         """Keep only filter values that exist; fill the class from the question."""
+        # Value linking covers every category; only classes with reviews matter here
+        # (a question about "Women's" products links the class 'womens').
+        linked_classes = [c for c in linked_classes if c in self.classes]
         if plan.tpcds_class not in self.classes:
             plan.tpcds_class = None
         if plan.tpcds_category not in self.categories:

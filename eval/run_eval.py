@@ -27,7 +27,7 @@ from typing import Any
 import typer
 from rich.console import Console
 
-from analyst.agents.baseline import BaselineAgent
+from analyst.agents.baseline import BaselineAgent, Trace
 from analyst.agents.graph import MultiAgent
 from analyst.agents.sql_analyst import SqlAnalystAgent
 from analyst.config import settings
@@ -170,7 +170,14 @@ def main(
                 with span(f"eval {q['id']}", "CHAIN", input_value=q["question"],
                           **{"eval.question_id": q["id"], "eval.group": q["group"],
                              "eval.run_id": run_id}) as qspan:
-                    trace = agent.run(q["question"])
+                    try:
+                        trace = agent.run(q["question"])
+                    except QuotaExhausted:
+                        raise
+                    except Exception as e:  # a crash is a failed answer, not the end of the run
+                        trace = Trace(question=q["question"], stop_reason="error")
+                        trace.notes["error"] = f"{type(e).__name__}: {e}"
+                        console.print(f"[red]{q['id']} raised {trace.notes['error']}[/red]")
                     last = trace.last_ok_sql
                     last_ok = {"columns": last.columns, "rows": last.rows} if last else None
                     s = score(q, trace.to_dict(), last_ok)

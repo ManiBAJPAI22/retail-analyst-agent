@@ -241,3 +241,13 @@ def test_combined_question_sends_only_the_data_part_to_the_analyst(sql: SqlRunne
     agent.run("How many audio returns in 2002, and what do customers complain about?")
     sql_prompt = llm.seen[1][-1]["content"]
     assert sql_prompt == "How many audio returns in 2002?"
+
+
+def test_linked_class_outside_review_categories_is_ignored() -> None:
+    # Held-out H25 (2026-12-22): "Women's products" links the class 'womens'
+    # (category Women, no reviews); the planner raised KeyError on it.
+    values = [*ITEM_VALUES, ("Women", "womens")]
+    llm = ScriptedLLM([_plan_json(needs_sql=True)])
+    q = "How many web sales line items of Women's products were there in 2000?"
+    plan, _ = Planner(llm, values).plan(q, ["womens"])  # type: ignore[arg-type]
+    assert plan.needs_sql and plan.tpcds_class is None and plan.tpcds_category is None
