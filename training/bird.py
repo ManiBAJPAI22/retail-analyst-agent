@@ -17,9 +17,11 @@ that is mostly databases.
 
 from __future__ import annotations
 
+import csv
 import io
 import json
 import re
+import sqlite3
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -49,8 +51,50 @@ def quote(name: str) -> str:
     return name if _PLAIN.match(name) else f"`{name}`"
 
 
-def render_schema(t: dict[str, Any]) -> str:
-    """One BIRD tables-file entry in the analyst's schema layout."""
+DESC_CHARS = 150  # per column; keeps prompts inside a 4,096-token local context
+SAMPLE_CHARS = 30
+
+
+def load_descriptions(db_dir: Path) -> dict[tuple[str, str], str]:
+    """(table, column) -> BIRD's description of the column, shortened."""
+    out: dict[tuple[str, str], str] = {}
+    for f in sorted((db_dir / "database_description").glob("*.csv")):
+        text = f.read_bytes().decode("utf-8-sig", errors="replace")
+        for row in csv.DictReader(io.StringIO(text)):
+            col = (row.get("original_column_name") or "").strip()
+            if not col:
+                continue
+            name = (row.get("column_name") or "").strip()
+            parts = [name if name and name.lower() != col.lower() else "",
+                     (row.get("column_description") or "").strip(),
+                     (row.get("value_description") or "").strip()]
+            desc = " ".join(" ".join(p for p in parts if p).split())
+            if desc and desc.lower() != col.lower():
+                out[(f.stem.lower(), col.lower())] = desc[:DESC_CHARS]
+    return out
+
+
+def sample_values(sqlite_path: Path, table: str, column: str, k: int = 3) -> list[str]:
+    """A few distinct short values of a text column, to show its spelling and format."""
+    con = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)
+    try:
+        rows = con.execute(f"SELECT DISTINCT {quote(column)} FROM {quote(table)} "
+                           f"WHERE {quote(column)} IS NOT NULL LIMIT 20").fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        con.close()
+    vals = [str(r[0]) for r in rows if isinstance(r[0], str) and 0 < len(r[0]) <= SAMPLE_CHARS]
+    return vals[:k]
+
+
+def render_schema(t: dict[str, Any], descriptions: dict[tuple[str, str], str] | None = None,
+                  sqlite_path: Path | None = None) -> str:
+    """One BIRD tables-file entry in the analyst's schema layout.
+
+    With `descriptions` (and `sqlite_path`), each column also gets BIRD's
+    description and, for text columns, a few example values.
+    """
     tables = t["table_names_original"]
     cols = t["column_names_original"]  # [table index, name]; index 0 is "*"
     types = t["column_types"]
@@ -70,6 +114,12 @@ def render_schema(t: dict[str, Any]) -> str:
             if ci in fks:
                 ttab, tcol = cols[fks[ci]]
                 desc.append(f"joins {quote(tables[ttab])}.{quote(tcol)}")
+            if descriptions is not None:
+                if about := descriptions.get((table.lower(), name.lower())):
+                    desc.append(about)
+                if sqlite_path is not None and types[ci] == "text" and \
+                        (vals := sample_values(sqlite_path, table, name)):
+                    desc.append("e.g. " + ", ".join(repr(v) for v in vals))
             lines.append(f"  {quote(name)}: {', '.join(desc)}")
         parts.append("\n".join(lines))
     return "\n\n".join(parts)

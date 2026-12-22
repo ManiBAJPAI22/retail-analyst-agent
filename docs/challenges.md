@@ -351,3 +351,23 @@ doubles precision (most of the low unfiltered score was candidates from
 other product classes), and the fine-tuned reranker still loses about ten
 points. The remaining gap to the agent's 82% is mostly the rating filter
 (most gold rules ask for low ratings), left off here on purpose.
+
+### C25. Why the BIRD scores are low
+
+The 7B scored 8 to 10% on the BIRD mini-dev sample and the fine-tuned 7B 2%.
+Three checks on whether the setup, not the models, explains it:
+
+* Column descriptions and example values from BIRD's own description
+  files, added to the prompt (prompts about three times longer; the local
+  context was raised to 8,192 tokens so none were cut): base 7B 8.0% to
+  8.7%, fine-tuned 2.0% to 5.3% on vLLM. A small gain, not the explanation.
+* The large hosted model (`gpt-oss-120b`, 97% on our TPC-DS questions)
+  answers 8 of the first 31 BIRD questions correctly (26%) on the same
+  scoring; its run continues on the free quota.
+* Three of its misses, inspected: no rows (a filter on the wrong of two
+  similar code columns), a ratio inverted, a different school returned.
+  Genuinely wrong, not rejected by the scoring.
+
+The current mini-dev release is 460 "challenging" questions of 500 over
+databases with cryptic columns; low scores there are expected, and the
+comparison between models on the same questions is what the table is for.

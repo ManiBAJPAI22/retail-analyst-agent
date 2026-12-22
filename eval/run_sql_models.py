@@ -93,10 +93,19 @@ def bird_sample() -> list[dict[str, Any]]:
     return sorted(picked, key=lambda r: r["question_id"])[:BIRD_SAMPLE]
 
 
-def bird_items() -> list[dict[str, Any]]:
-    from training.bird import messages, render_schema
+def bird_items(described: bool = False) -> list[dict[str, Any]]:
+    """BIRD prompts; `described` adds column descriptions and example values."""
+    from training.bird import load_descriptions, messages, render_schema
 
     tables = {t["db_id"]: t for t in json.loads((BIRD_DIR / "dev_tables.json").read_text())}
+    if described:
+        schemas = {}
+        for db, t in tables.items():
+            db_dir = BIRD_DIR / "dev_databases" / db
+            schemas[db] = render_schema(t, load_descriptions(db_dir), db_dir / f"{db}.sqlite")
+        return [{"id": f"bird-{r['question_id']}", "set": "bird", "question": r,
+                 "messages": messages(schemas[r["db_id"]], r["question"], r.get("evidence"))}
+                for r in bird_sample()]
     return [{"id": f"bird-{r['question_id']}", "set": "bird", "question": r,
              "messages": messages(render_schema(tables[r["db_id"]]), r["question"],
                                   r.get("evidence"))}
@@ -165,7 +174,7 @@ def pct(xs: list[float], p: float) -> float | None:
 
 @app.command()
 def main(
-    suite: str = typer.Option("tpcds", help="tpcds or bird."),
+    suite: str = typer.Option("tpcds", help="tpcds, bird, or bird_desc (with column notes)."),
     provider: str = typer.Option("ollama", help="ollama or groq (ignored with --base-url)."),
     model: str = typer.Option("", help="Model name (default: the provider's from .env)."),
     base_url: str = typer.Option("", help="Any OpenAI-compatible endpoint, e.g. vLLM."),
@@ -177,7 +186,9 @@ def main(
     url, key, model_name = endpoint(provider, base_url, model)
     llm = LLMClient(base_url=url, api_key=key, model=model_name,
                     cache=None if no_cache else DiskCache(settings.resolved_cache_dir()))
-    items = tpcds_items() if suite == "tpcds" else bird_items()
+    if suite not in ("tpcds", "bird", "bird_desc"):
+        raise SystemExit("suite must be tpcds, bird or bird_desc")
+    items = tpcds_items() if suite == "tpcds" else bird_items(described=suite == "bird_desc")
     if limit:
         items = items[:limit]
     runner = None
