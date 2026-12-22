@@ -221,3 +221,13 @@ def test_no_returns_is_fine_when_the_result_is_zero() -> None:
 def test_correct_answer_is_not_flagged() -> None:
     answer = "The Electronics class with the most store returns in 2002 was musical, with 58."
     assert review_answer(answer, "q", [["musical", 58]], {}).ok
+
+
+def test_fallback_keeps_review_sentences_but_not_data_claims_about_customers() -> None:
+    from analyst.agents.reviewer import review_sentences
+
+    text = ("In 2002, customers with a 2-year degree brought in the most catalog revenue. "
+            "Reviewers complain that the remote stops working [ELEC-0123456789ab]. "
+            "Note: the reviewer could not verify every statement.")
+    assert review_sentences(text) == [
+        "Reviewers complain that the remote stops working [ELEC-0123456789ab]."]

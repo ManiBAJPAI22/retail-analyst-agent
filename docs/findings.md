@@ -206,3 +206,13 @@ number, unless the sentence is about reviews ("there is no review evidence"
 is a legitimate answer). Over all 644 earlier answers with a result, it
 flags 4, all this mistake, and no correct answer. The scorer is unchanged,
 so the conversation runs' M05.1 credit stands as recorded; it is overstated.
+
+Follow-up the same day: the rewrite feedback now states what the result
+says, and if the rewrite still contradicts the result (denies it, or leaves
+out its labels), the prose is replaced by a sentence built from the result
+itself, keeping only sentences that report reviews. Full agent on vLLM, SQL
+analyst fine-tuned: answers 91.9% -> 94.6% (dev), 87.5% -> 96.9% (held-out),
+SQL unchanged; five answers were built from the result (W24, H10, H12, H23,
+H24), all correct, and no answer went from right to wrong. The live demo
+still answered the original question wrongly twice before this change; with
+it, the same answer is built from the result.

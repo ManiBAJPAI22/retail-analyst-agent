@@ -156,6 +156,9 @@ _DENIAL = re.compile(
 )
 _ABOUT_REVIEWS = re.compile(r"review|customer|complain|praise|feedback|evidence|quote", re.I)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+# Stricter, for what the from-result fallback keeps: only sentences that report reviews.
+# ("customers with a 2-year degree brought in the most revenue" is a data claim.)
+_REPORTS_REVIEWS = re.compile(r"\breview|complain|prais|feedback|\[(?:ELEC|HOME)-", re.I)
 
 
 def _has_data(rows: list[list[Any]] | None) -> bool:
@@ -208,7 +211,7 @@ def result_summary(columns: list[str], rows: list[list[Any]] | None,
 def review_sentences(text: str) -> list[str]:
     """The sentences of an answer that are about customer reviews."""
     return [s for s in _SENTENCE.split(" ".join(prose(text).split()))
-            if _ABOUT_REVIEWS.search(s) and not s.startswith("Note:")]
+            if _REPORTS_REVIEWS.search(s) and not s.startswith("Note:")]
 
 
 def strip_invalid_citations(answer: str, invalid: list[str]) -> str:
