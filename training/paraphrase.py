@@ -45,7 +45,9 @@ Rewrite each numbered question about a retailer's sales data the way a
 business user would naturally ask it. Keep the meaning exactly: the same
 measure, channel (store, catalog or web/online), years, numbers, categories
 and classes, spelled the same. Every rewrite must use different wording
-and sentence structure from the original; do not add or drop conditions. Write numbers as digits. Reply with the same numbering, one rewritten question per line,
+and sentence structure from the original; do not add or drop conditions. \
+Write numbers as digits. Reply with the same numbering, \
+one rewritten question per line,
 and nothing else.
 """
 CHANNEL_WORDS = {

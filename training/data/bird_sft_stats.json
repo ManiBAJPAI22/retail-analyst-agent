@@ -1,0 +1,10 @@
+{
+  "source": "https://bird-bench.oss-cn-beijing.aliyuncs.com/train.zip",
+  "examples": 9428,
+  "kept": 8954,
+  "dropped": {
+    "no_schema": 0,
+    "too_long": 474
+  },
+  "databases": 68
+}
