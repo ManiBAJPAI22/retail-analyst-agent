@@ -149,8 +149,8 @@ def score_tpcds(item: dict[str, Any], sql: str | None, runner: Any) -> dict[str,
 
 
 def endpoint(provider: str, base_url: str, model: str) -> tuple[str, str, str]:
-    if base_url:
-        return base_url, "not-needed", model
+    if base_url:  # e.g. the vLLM server on Modal, which requires VLLM_API_KEY from .env
+        return base_url, settings.vllm_api_key or "not-needed", model
     if provider == "groq":
         return settings.groq_base_url, settings.groq_api_key or "", model or settings.groq_model
     return settings.ollama_base_url, "ollama", model or settings.ollama_model

@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://127.0.0.1:11434/v1"
     ollama_model: str = "qwen2.5-coder:7b"
     # Hosted: Groq free tier.
+    vllm_api_key: str | None = None  # the key the vLLM server on Modal requires
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
