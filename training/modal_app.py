@@ -1,0 +1,85 @@
+"""GPU jobs on Modal: LoRA training and vLLM serving.
+
+Nothing here runs without an explicit command, and every GPU second is
+billed to the Modal workspace (H100 about $4.29/hour at the time of writing).
+
+One Modal Volume (`retail-sql`) holds the training data (`/vol/data`), the
+adapters (`/vol/adapters`) and the Hugging Face cache (`/vol/hf`), so the
+base model is downloaded once.
+
+    # 1. upload the data built locally (training/build_sql_dataset.py, paraphrase.py, bird.py)
+    modal volume put retail-sql training/data/tpcds_sft_para.jsonl /data/
+    modal volume put retail-sql training/data/bird_sft.jsonl /data/
+
+    # 2. a short probe to measure speed (and so cost), then the full run
+    modal run training/modal_app.py::train --max-steps 20 --out probe
+    modal run training/modal_app.py::train
+
+    # 3. serve the base model ("base") and the adapter ("sql") with vLLM;
+    #    needs a Modal secret `vllm-key` holding VLLM_API_KEY (same value in .env)
+    modal deploy training/modal_app.py      # prints the URL of `serve`
+    modal app stop retail-sql               # stop billing when done
+
+Training and serving use separate images: the trainer pins the versions the
+laptop check ran with; vLLM pins its own torch and transformers.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+
+import modal
+
+APP = "retail-sql"
+BASE_MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
+LORA_RANK = 16
+GPU = "H100"
+
+app = modal.App(APP)
+volume = modal.Volume.from_name(APP, create_if_missing=True)
+
+train_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .uv_pip_install(
+        "torch==2.16.0", "transformers==5.27.1", "peft==0.22.0", "trl==1.20.0",
+        "accelerate==1.16.0", "datasets==5.2.0", "typer>=0.12",
+    )
+    .env({"HF_HOME": "/vol/hf", "TOKENIZERS_PARALLELISM": "false"})
+    .add_local_python_source("training")
+)
+
+vllm_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .uv_pip_install("vllm==0.35.0")
+    .env({"HF_HOME": "/vol/hf"})
+)
+
+
+@app.function(image=train_image, gpu=GPU, volumes={"/vol": volume}, timeout=6 * 3600)
+def train(epochs: float = 2.0, max_steps: int = -1, out: str = "sql-lora") -> None:
+    """LoRA fine-tune on the GPU; the adapter lands in /vol/adapters/<out>."""
+    cmd = ["python", "-m", "training.train_lora", "--model", BASE_MODEL,
+           "--data-dir", "/vol/data", "--out", f"/vol/adapters/{out}",
+           "--epochs", str(epochs), "--max-steps", str(max_steps), "--rank", str(LORA_RANK)]
+    try:
+        subprocess.run(cmd, check=True)
+    finally:
+        volume.commit()  # keep the HF cache (and any adapter) even if training fails
+
+
+@app.function(
+    image=vllm_image, gpu=GPU, volumes={"/vol": volume}, timeout=3600,
+    scaledown_window=300,  # stop the GPU 5 minutes after the last request
+    secrets=[modal.Secret.from_name("vllm-key")],
+)
+@modal.concurrent(max_inputs=32)
+@modal.web_server(port=8000, startup_timeout=1200)
+def serve() -> None:
+    """OpenAI-compatible vLLM server: model "base" and LoRA adapter "sql"."""
+    subprocess.Popen([
+        "vllm", "serve", BASE_MODEL, "--served-model-name", "base",
+        "--enable-lora", "--lora-modules", "sql=/vol/adapters/sql-lora",
+        "--max-lora-rank", str(LORA_RANK), "--max-model-len", "8192",
+        "--api-key", os.environ["VLLM_API_KEY"], "--host", "0.0.0.0", "--port", "8000",
+    ])

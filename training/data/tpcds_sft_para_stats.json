@@ -1,0 +1,13 @@
+{
+  "requests": 89,
+  "returned": 2225,
+  "kept": 2076,
+  "changed_meaning": 30,
+  "similar_to_eval": 9,
+  "schema_retrieval_miss": 10,
+  "unchanged": 100,
+  "model": "openai/gpt-oss-20b",
+  "pairs": 2439,
+  "total_examples": 4515,
+  "stopped": "stopped at pair 2225 of 2439: openai/gpt-oss-20b: rate limited, retry after 864s"
+}
