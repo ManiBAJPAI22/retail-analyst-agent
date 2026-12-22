@@ -7,9 +7,10 @@ quarter?" and the system plans the work, queries the warehouse, searches the
 reviews, checks its own answer against the evidence, and replies with the SQL it
 ran and the review IDs it cited.
 
-> Status: in active development. Result tables below are filled only from this
-> project's own evaluation runs. Empty cells mean "not measured yet", never an
-> estimate.
+> Status: weeks 1 and 2 done (four agents, memory, evaluation, demo).
+> Result tables below are filled only from this project's own evaluation
+> runs, each linked to its report. Empty cells mean "not measured yet",
+> never an estimate.
 
 ## What it does
 
@@ -54,10 +55,37 @@ not that the text matches.
 
 ### End-to-end evaluation
 
-| Setup | Answer accuracy | SQL exec. accuracy | Retrieval recall@10 | Faithfulness | p95 latency | Cost / question |
-|---|---|---|---|---|---|---|
-| Single agent (no reviewer) baseline | | | | | | |
-| Full four-agent system | | | | | | |
+Local model `qwen2.5-coder:7b` (Ollama) for every agent. Two question sets:
+**dev**, 50 questions used to find and fix failures, and **held-out**, 40
+questions written afterwards and committed before any agent ran on them, so
+they show how well the fixes generalise.
+
+| Setup | Questions | Answer accuracy | SQL exec. accuracy | Review precision@10 | Citations valid | p50 / p95 latency | Run |
+|---|---|---|---|---|---|---|---|
+| Single agent (baseline) | dev | 13.5% | 13.5% | 29.6% | 100% | 13.5 s / 104.3 s | [report](eval/results/20261221T120858Z_baseline_ollama_qwen2.5-coder-7b.md) |
+| Full four-agent system | dev | 86.5% | 86.5% | 82.5% | 100% | 24.6 s / 57.6 s | [report](eval/results/20261221T183618Z_full_ollama_qwen2.5-coder-7b.md) |
+| Single agent (baseline) | held-out | 25.0% | 15.6% | 24.0% | 100% | 18.1 s / 81.7 s | [report](eval/results/20261222T090641Z_baseline_heldout_ollama_qwen2.5-coder-7b.md) |
+| Full four-agent system | held-out | **81.2%** | **81.2%** | 82.7% | 100% | 24.5 s / 80.2 s | [report](eval/results/20261222T092401Z_full_heldout_ollama_qwen2.5-coder-7b.md) |
+
+- Accuracy is strict: SQL must reproduce every column of the reference
+  result, and answers must state each reference value. A lenient score,
+  reported beside it, accepts a ranking without its count column, plural
+  labels and corrected typos: full system 91.9% / 89.2% (SQL / answers) on
+  dev, 90.6% / 87.5% on held-out. Definitions: `eval/scoring.py`.
+- Review relevance is judged by transparent keyword rules, which miss
+  paraphrases, so precision is a lower bound. Recall@10 is in the reports.
+- Citations valid: every review ID cited in an answer was among the reviews
+  retrieved for it. The reviewer agent also checks every number and quote
+  against the query result and the reviews.
+- Latency is model plus tool time on a laptop; no API cost (local model).
+- Conversation memory (8 conversations, 9 follow-ups): at the same commit,
+  follow-up answers were 0% correct without memory and 75% with it
+  ([without](eval/results/20261221T145634Z_conv_full_nomemory_ollama_qwen2.5-coder-7b.md),
+  [with](eval/results/20261221T145010Z_conv_full_memory_ollama_qwen2.5-coder-7b.md));
+  87.5% after the later SQL fixes
+  ([report](eval/results/20261221T184225Z_conv_full_memory_ollama_qwen2.5-coder-7b.md)).
+- What went wrong along the way, and what was measured about it:
+  [docs/challenges.md](docs/challenges.md) and [docs/findings.md](docs/findings.md).
 
 ### Text-to-SQL model (week 3)
 
