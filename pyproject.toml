@@ -66,6 +66,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 # Question definitions: long SQL and question strings are data, kept on one line each.
 "eval/build_questions.py" = ["E501"]
 "eval/heldout_questions.py" = ["E501"]
+"training/build_sql_dataset.py" = ["E501"]
 "eval/build_conversations.py" = ["E501"]
 # Schema documentation: one description per line.
 "src/analyst/tools/schema_docs.py" = ["E501"]

@@ -1,0 +1,25 @@
+{
+  "seed": 7,
+  "candidates": 4000,
+  "kept": 2439,
+  "train": 2323,
+  "valid": 116,
+  "dropped": {
+    "duplicate": 1319,
+    "schema_retrieval_miss": 122,
+    "tie_at_cutoff": 59,
+    "same_result_as_eval": 33,
+    "similar_to_eval": 28
+  },
+  "templates": {
+    "rank": 753,
+    "total": 628,
+    "trend": 350,
+    "change": 288,
+    "avg_price": 149,
+    "share": 130,
+    "return_rate": 99,
+    "channels": 30,
+    "customers": 12
+  }
+}
