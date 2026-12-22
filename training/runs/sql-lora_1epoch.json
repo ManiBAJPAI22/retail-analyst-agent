@@ -1,0 +1,30 @@
+{
+  "base_model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "epochs": 1.0,
+  "lr": 0.0001,
+  "rank": 16,
+  "effective_batch": 16,
+  "max_length": 4096,
+  "train_examples": 13259,
+  "valid_examples": 210,
+  "metrics": {
+    "train": {
+      "train_runtime": 3343.1567,
+      "train_samples_per_second": 3.966,
+      "train_steps_per_second": 0.248,
+      "total_flos": 1.057831225156436e+18,
+      "train_loss": 0.07297425523885628,
+      "epoch": 1.0
+    },
+    "eval": {
+      "eval_loss": 5.7834084145724773e-05,
+      "eval_runtime": 17.3049,
+      "eval_samples_per_second": 12.135,
+      "eval_steps_per_second": 3.063,
+      "eval_entropy": 0.00045587156733436476,
+      "eval_mean_token_accuracy": 1.0,
+      "eval_num_tokens": 13700198.0,
+      "epoch": 1.0
+    }
+  }
+}
