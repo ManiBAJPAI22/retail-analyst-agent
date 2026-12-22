@@ -1,1 +1,1 @@
-{"content": "The store return rate for Electronics in 2002 was 9.87%.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 141, "output_tokens": 20}, "model": "qwen2.5-coder:7b", "latency_s": 1.561}
+{"content": "The store return rate for Electronics in 2002 was 9.87%.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 141, "output_tokens": 20}, "model": "qwen2.5-coder:7b", "latency_s": 4.833}

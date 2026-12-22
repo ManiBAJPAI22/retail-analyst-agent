@@ -1,1 +1,1 @@
-{"content": "14383 web orders were placed in 2002.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 116, "output_tokens": 17}, "model": "qwen2.5-coder:7b", "latency_s": 1.462}
+{"content": "14383 web orders were placed in 2002.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 116, "output_tokens": 17}, "model": "qwen2.5-coder:7b", "latency_s": 3.961}

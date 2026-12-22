@@ -1,1 +1,1 @@
-{"content": "The total amount of web returns in 2001 was $1,741,705.17.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 119, "output_tokens": 28}, "model": "qwen2.5-coder:7b", "latency_s": 2.224}
+{"content": "The total amount of web returns in 2001 was $1,741,705.17.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 119, "output_tokens": 28}, "model": "qwen2.5-coder:7b", "latency_s": 3.935}

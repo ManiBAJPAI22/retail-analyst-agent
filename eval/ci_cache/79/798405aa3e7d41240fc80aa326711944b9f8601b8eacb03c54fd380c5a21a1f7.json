@@ -1,1 +1,1 @@
-{"content": "Our web revenue in 2002 was $32,990,286.57.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 117, "output_tokens": 26}, "model": "qwen2.5-coder:7b", "latency_s": 2.044}
+{"content": "Our web revenue in 2002 was $32,990,286.57.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 117, "output_tokens": 26}, "model": "qwen2.5-coder:7b", "latency_s": 5.794}

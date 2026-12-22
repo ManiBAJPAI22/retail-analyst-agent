@@ -13,6 +13,7 @@ Errors are returned as text, not raised, so the agent can read them and retry.
 
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
@@ -81,11 +82,12 @@ class SqlRunner:
 
     def _connect(self) -> duckdb.DuckDBPyConnection:
         if self._con is None:
-            self._con = duckdb.connect(
-                str(self.path),
-                read_only=True,
-                config={"enable_external_access": False},
-            )
+            config: dict[str, Any] = {"enable_external_access": False}
+            if threads := os.environ.get("DUCKDB_THREADS"):
+                # One thread makes row order the same on every machine where a query
+                # leaves it open (the CI evaluation replays prompts that contain rows).
+                config["threads"] = int(threads)
+            self._con = duckdb.connect(str(self.path), read_only=True, config=config)
         return self._con
 
     def run(self, sql: str, max_rows: int | None = None) -> SqlResult:

@@ -45,8 +45,9 @@ class ReplayOnly:
     """A model backend that refuses every call: replays must come from the recording."""
 
     def create(self, **request: Any) -> Any:
-        raise CacheMiss("model call not in eval/ci_cache: a prompt changed; re-record "
-                        "with `python -m eval.ci_eval --record`")
+        msgs = request["messages"]
+        raise CacheMiss(f"call {len(msgs) // 2 + 1}, last message: "
+                        + " ".join(str(msgs[-1]["content"]).split())[:300])
 
 
 class CopyingCache(DiskCache):
@@ -82,18 +83,28 @@ def main(
     from analyst.agents.sql_analyst import SqlAnalystAgent
 
     os.environ.setdefault("EMBED_DEVICE", "cpu")  # the same device here and in CI
+    os.environ.setdefault("DUCKDB_THREADS", "1")  # the same row order on every machine
     cache: DiskCache = (CopyingCache(CI_CACHE, DiskCache(settings.resolved_cache_dir()))
                         if record else DiskCache(CI_CACHE))
     llm = LLMClient(base_url=settings.ollama_base_url, api_key="ollama",
                     model=settings.ollama_model, cache=cache,
                     backend=None if record else ReplayOnly())  # recording may ask Ollama
     agent = SqlAnalystAgent(llm)
-    scores = []
+    scores, misses = [], []
     for q in questions():
-        trace = agent.run(q["question"])
+        try:
+            trace = agent.run(q["question"])
+        except CacheMiss as e:  # report every miss, not just the first
+            misses.append(q["id"])
+            print(f"MISS {q['id']}: {e}")
+            continue
         last = trace.last_ok_sql
         scores.append(score(q, trace.to_dict(),
                             {"columns": last.columns, "rows": last.rows} if last else None))
+    if misses:
+        raise SystemExit(f"{len(misses)} questions needed a model call not in the recording "
+                         f"(a prompt changed): {', '.join(misses)}. If the change is intended, "
+                         "re-record with `python -m eval.ci_eval --record`.")
     s = summarize(scores)["all"]
     got = {"questions": len(scores), "sql_exec_accuracy": s["sql_exec_accuracy"],
            "answer_accuracy": s["answer_accuracy"]}

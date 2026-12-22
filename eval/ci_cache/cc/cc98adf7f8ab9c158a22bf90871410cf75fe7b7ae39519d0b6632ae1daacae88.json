@@ -1,1 +1,1 @@
-{"content": "Catalog revenue increased by 89.489% from 2000 to 2001.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 133, "output_tokens": 26}, "model": "qwen2.5-coder:7b", "latency_s": 1.788}
+{"content": "Catalog revenue increased by 89.489% from 2000 to 2001.", "tool_calls": [], "finish_reason": "stop", "usage": {"input_tokens": 133, "output_tokens": 26}, "model": "qwen2.5-coder:7b", "latency_s": 6.358}
