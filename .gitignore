@@ -39,3 +39,6 @@ eval/runs/
 
 # Generated training data (reproducible from training/build_sql_dataset.py; stats are kept)
 training/data/*.jsonl
+
+# Local tool binaries (Qdrant server)
+.tools/
