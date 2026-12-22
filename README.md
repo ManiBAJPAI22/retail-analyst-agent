@@ -138,8 +138,8 @@ analyst's exact prompt, BIRD is a fixed 150-question sample of mini-dev.
 |---|---|---|---|---|---|
 | Large hosted model (gpt-oss-120b, Groq) | 97.1% | 96.9% | in progress (free-tier quota) | 1.1 s / 1.9 s | $0.46 |
 | Base 7B, 4-bit, laptop (Ollama) | 65.2% | 68.8% | 10.0% | 14.3 s / 39.2 s | no API cost |
-| Base 7B, vLLM on H100 | 68.1% | 71.9% | 8.0% | 1.0 s / 1.2 s | at most $1.17 |
-| **Fine-tuned 7B, vLLM on H100** | **75.4%** | **84.4%** | 2.0% | 1.0 s / 1.3 s | at most $1.18 |
+| Base 7B, vLLM on H100 | 68.1% | 71.9% | 8.0% | 1.0 s / 1.2 s | $0.19 |
+| **Fine-tuned 7B, vLLM on H100** | **75.4%** | **84.4%** | 2.0% | 1.0 s / 1.3 s | $0.22 |
 
 In the full agent, switching only the SQL analyst to the fine-tuned model
 (every role on vLLM, same H100):
@@ -153,13 +153,17 @@ In the full agent, switching only the SQL analyst to the fine-tuned model
   the agent, but it does worse than the base model on unfamiliar BIRD
   databases: it copied BIRD-train's `T1`/`T2` alias style and binds columns
   to the wrong alias ([findings F9](docs/findings.md)). The large hosted
-  model is far more accurate on its own; routing between the two is week 4.
+  model is far more accurate on its own, at about twice the cost per query.
+  A cascade that escalates to it only when the 7B's query fails reaches
+  79.7% on TPC-DS, escalating 4%: most of the 7B's wrong queries run without
+  an error, so failure is a weak routing signal (`eval/routing.py`).
 - The held-out questions are not fully blind for the fine-tuned model: its
   training measures were chosen after their failures were seen. BIRD is the
   independent check.
 - Costs: Groq at its published $0.15 / $0.60 per million input / output
-  tokens; vLLM at the H100's $0.001192 per second with queries sent one at a
-  time, an upper bound since vLLM batches concurrent requests. Details and
+  tokens; vLLM at the H100's $0.001192 per second times the GPU time per
+  query measured with 16 queries in flight (serving time only: idle time and
+  cold starts are extra). Details and
   sources: `eval/report_sql_models.py`, [docs/challenges.md](docs/challenges.md) C19 to C21.
 
 ### Retrieval at scale (week 4)
