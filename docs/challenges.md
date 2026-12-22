@@ -282,3 +282,28 @@ against about 25 seconds with the 4-bit model on the laptop. Answer
 accuracy with every role on the 16-bit base model (78.4% on dev) is below
 the 4-bit laptop run (86.5%) at the same SQL accuracy; why is not yet
 examined.
+
+### C22. Making a model evaluation replay exactly in CI
+
+CI cannot run the model, so it replays recorded responses: a response is
+found by hashing the exact request, and any change in a prompt means a
+miss. The warehouse is regenerated in CI (DuckDB's TPC-DS generator is
+deterministic; all 25 dev warehouse gold answers reproduce, in 2.2
+seconds). Getting every prompt byte-identical on GitHub's runner took three
+fixes, each found by CI itself:
+
+* `astral-sh/setup-uv` has no floating major tag (`@v10` does not resolve);
+  it is pinned to the v10.4.2 commit.
+* Row order. The answer prompt contains the query's rows, and a query that
+  leaves order open returned them differently with a different number of
+  threads. Recording and replay now run DuckDB on one thread.
+* Ties at a LIMIT. Two questions' model queries cut through tied rows (W17:
+  three reasons tied at 199; H12: single sale lines tied at the maximum
+  quantity), so which rows return differs between machines even on one
+  thread. Both are left out, with the reason in `eval/ci_eval.py`.
+
+Embeddings agreed across platforms: no question missed because schema
+retrieval ranked tables differently on Linux. The CI evaluation now replays
+98 responses for 48 questions with no model or network calls, and fails on
+any prompt change or a drop below 83.3% SQL / 81.2% answers. It guards
+everything around the model, not the model itself.
