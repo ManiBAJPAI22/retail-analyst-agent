@@ -153,7 +153,8 @@ In the full agent, switching only the SQL analyst to the fine-tuned model
 |---|---|---|---|---|
 | All roles base 7B | 86.5% | 78.4% | 90.6% | 81.2% |
 | SQL analyst fine-tuned | 94.6% | 91.9% | 100.0% | 87.5% |
-| + answer built from the result when the prose contradicts it (the demo's setup) | 94.6% | 94.6% | 100.0% | 96.9% |
+| + answer built from the result when the prose contradicts it | 94.6% | 94.6% | 100.0% | 96.9% |
+| + answer writer sees the query's filters (the demo's setup) | 94.6% | 97.3% | 100.0% | 96.9% |
 
 - Fine-tuning helps on this warehouse, in the model alone and more so inside
   the agent, but it does worse than the base model on unfamiliar BIRD

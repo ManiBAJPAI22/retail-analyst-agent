@@ -233,3 +233,12 @@ quarter (Q1)", most likely reading the query's `LIMIT 1`. The reviewer
 missed it: its label check covered text values only, and quarter 1 is an
 exempt small number. The base 7B code model is the weak link for writing
 prose; each piece of context fixes one misreading and can cause another.
+
+Refined the same day (`cbacbfe`): the answer writer now sees the query with
+its final ORDER BY and LIMIT left out, and the reviewer checks that a small
+result's quarter or month is stated. Dev answers 97.3%, held-out 96.9% (SQL
+unchanged); both the demo question and H18 are now answered correctly on the
+first draft, without the fallback. The remaining fallbacks (1 dev, 5
+held-out) are labels copied inexactly: long item IDs, the data's own typo
+"ordred" and truncated name "Conventional childr", a plural. The fallback
+writes those from the result, so the answers stay correct.
