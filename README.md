@@ -8,8 +8,9 @@ work, queries the warehouse, searches the reviews, checks its own answer
 against the evidence, and replies with the SQL it ran and the review IDs it
 cited. Everything runs on a local open model.
 
-> Status: weeks 1 and 2 done; week 3 (fine-tuned SQL model served with
-> vLLM) measured, with one row still running. Progress is tracked in
+> Status: weeks 1 to 5 done (agents, fine-tuned SQL model on vLLM,
+> retrieval at scale, governance, evaluation in CI, public demo); one cell
+> (the large hosted model on BIRD) is still running on a free daily quota. Progress is tracked in
 > [docs/roadmap.md](docs/roadmap.md). Result tables are filled only from this
 > project's own evaluation runs, each linked to its report. Empty cells mean
 > "not measured yet", never an estimate.
@@ -34,8 +35,10 @@ minutes while the model's GPU wakes up) · landing page on
 - **Reviewer** checks the written answer against the evidence: every number
   must appear in the query result or a review (years, small counts and
   numbers from the question excepted), the labels of a small result must be
-  named, and every cited review ID must have been retrieved. A failing
-  answer is rewritten once; if it still fails it is marked as unverified.
+  named, every cited review ID must have been retrieved, and an answer may
+  not say there is no data when the result has rows. A failing answer is
+  rewritten once; if the prose still contradicts the result, the answer is
+  built from the result itself and marked as such.
 - **Conversation memory** rewrites follow-ups ("And in 2001?") into
   standalone questions from the recent turns; code decides what counts as a
   follow-up, so standalone questions are never touched.
@@ -47,7 +50,9 @@ minutes while the model's GPU wakes up) · landing page on
 ## Data
 
 - **Warehouse:** TPC-DS, the standard retail decision-support benchmark,
-  generated locally in DuckDB at scale factor 0.1.
+  generated locally in DuckDB at scale factor 0.1. Its sales and returns
+  cover 1998 to 2002 (2003 holds only late returns), so questions about
+  other years correctly return no data.
 - **Reviews:** Amazon Reviews 2023 (McAuley Lab), 50,000 each from
   Electronics and Home and Kitchen, with real product metadata.
 - A small mapping table (`data/category_map.csv`) links each product's Amazon
@@ -211,6 +216,41 @@ quarter of the memory; binary quantization loses too much on 384-dimension
 embeddings. Report: [`eval/results/retrieval_scale/`](eval/results/retrieval_scale/),
 script: `eval/retrieval_scale.py`.
 
+### Governance (week 5)
+
+Every query runs on a read-only DuckDB connection as a role. Restricted tables
+are shadowed by temporary views of the same name, so the model's SQL runs
+unchanged against only what the role may see; naming the real tables through
+the database or a table function is rejected before the query runs
+(`src/analyst/governance/`, tests in `tests/test_governance.py`).
+
+| Role | Rows | Personal data | 2001 store return records |
+|---|---|---|---|
+| `admin` | all | visible | 5,578 |
+| `analyst` | all | masked (`***`) | 5,578 |
+| `manager_tx` | customers with a Texas address | masked | 401 |
+| `manager_ga` | customers with a Georgia address | masked | 277 |
+
+Every question, query, role, row count and timing is appended to an audit log
+(`data/audit/audit.jsonl`).
+
+### Evaluation in CI
+
+Each push generates a small TPC-DS warehouse in the workflow (DuckDB's
+generator is deterministic) and replays 98 recorded model responses for 48
+warehouse questions. A prompt change that misses the recording, or accuracy
+below the recorded 83.3% SQL / 81.2% answers (local 7B), fails the build
+(`eval/ci_eval.py`). Two questions whose gold result has ties are left out.
+
+### Public demo
+
+The API and the Streamlit UI run in one CPU container on Modal; the agents call
+the fine-tuned 7B through vLLM on an L4 GPU that scales to zero after two
+idle minutes. The demo answers warehouse questions only (the review data is
+licensed for research), is capped at 15 questions a day by a counter kept
+outside the container, and lets you pick a role to see row-level access at
+work. The first answer after an idle period waits a few minutes for the GPU.
+
 ## How to run
 
 Prerequisites: Python 3.12 (managed by `uv`) and [Ollama](https://ollama.com)
@@ -284,20 +324,19 @@ the same answers.
   a lower bound.
 - **A 7B model is slow on a laptop:** a typical combined question takes about
   40 seconds of model and tool time, and the slowest close to 100.
+- **The fine-tuned SQL model is specialised.** It beats the base model on
+  this warehouse but is worse on unfamiliar BIRD databases.
+- **The public demo is small by design:** warehouse questions only, 15 a
+  day, and a cold GPU start of a few minutes.
 - **The reviewer checks the answer against the query result, not the query
   itself.** A wrong query that returns a plausible number passes; the join
   check covers two common kinds.
 
 ## What's next
 
-- **Week 3:** LoRA fine-tune of the 7B on text-to-SQL, served with vLLM,
-  compared against the base model and a large hosted model (the hosted
-  baseline run is 23 of 50 questions done, limited by a free-tier daily
-  quota, and is not reported until it is complete).
-- **Week 4:** retrieval at scale: quantization, a fine-tuned reranker,
-  caching and model routing.
-- **Week 5:** governance (row-level security, masking, audit log),
-  evaluation in CI, deployment.
+- The large hosted model's BIRD score (running on Groq's free daily quota).
+- One retraining run with TPC-DS data only, to confirm the source of the
+  fine-tuned model's BIRD regression ([findings F9](docs/findings.md)).
 
 ## License
 
