@@ -1,73 +1,130 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="520" viewBox="0 0 1280 520" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0b1220"/>
-      <stop offset="1" stop-color="#111c33"/>
+      <stop offset="0" stop-color="#05070f"/>
+      <stop offset="1" stop-color="#0a0f1f"/>
     </linearGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#38bdf8"/>
-      <stop offset="1" stop-color="#a78bfa"/>
+    <radialGradient id="glowA" cx="0.18" cy="0.15" r="0.55">
+      <stop offset="0" stop-color="#6366f1" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.85" cy="0.9" r="0.6">
+      <stop offset="0" stop-color="#06b6d4" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowC" cx="0.75" cy="0.2" r="0.35">
+      <stop offset="0" stop-color="#d946ef" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#d946ef" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#c7d2fe"/>
+      <stop offset="1" stop-color="#67e8f9"/>
     </linearGradient>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
-    </marker>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M32 0 L0 0 0 32" fill="none" stroke="#1e293b" stroke-width="1"/>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#818cf8" stop-opacity="0.9"/>
+      <stop offset="0.5" stop-color="#e879f9" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#111729" stop-opacity="0.96"/>
+      <stop offset="1" stop-color="#0b1020" stop-opacity="0.96"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.1" fill="#ffffff" opacity="0.06"/>
     </pattern>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
   </defs>
 
-  <rect width="1280" height="420" rx="18" fill="url(#bg)"/>
-  <rect width="1280" height="420" rx="18" fill="url(#grid)" opacity="0.55"/>
-  <rect x="64" y="56" width="72" height="5" rx="2.5" fill="url(#accent)"/>
+  <!-- backdrop -->
+  <rect width="1280" height="520" rx="22" fill="url(#bg)"/>
+  <rect width="1280" height="520" rx="22" fill="url(#glowA)"/>
+  <rect width="1280" height="520" rx="22" fill="url(#glowB)"/>
+  <rect width="1280" height="520" rx="22" fill="url(#glowC)"/>
+  <rect width="1280" height="520" rx="22" fill="url(#dots)"/>
 
-  <text x="64" y="112" fill="#f8fafc" font-size="46" font-weight="700">Retail Analyst Agent</text>
-  <text x="64" y="150" fill="#94a3b8" font-size="20">Plain-English questions over a retail warehouse and customer reviews,</text>
-  <text x="64" y="176" fill="#94a3b8" font-size="20">answered with the SQL it ran and the review IDs it cited.</text>
+  <!-- left: title block -->
+  <g transform="translate(64,0)">
+    <rect x="0" y="62" width="214" height="30" rx="15" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
+    <circle cx="18" cy="77" r="4" fill="#34d399"/>
+    <text x="32" y="82" fill="#cbd5e1" font-size="13" font-weight="500" letter-spacing="0.3">Multi-agent · open models</text>
 
-  <!-- pipeline -->
-  <g font-size="17" font-weight="600" text-anchor="middle">
-    <rect x="64" y="214" width="170" height="54" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
-    <text x="149" y="247" fill="#e2e8f0">Planner</text>
+    <text x="0" y="158" fill="url(#title)" font-size="56" font-weight="800" letter-spacing="-1.5">Retail Analyst</text>
+    <text x="0" y="222" fill="url(#title)" font-size="56" font-weight="800" letter-spacing="-1.5">Agent</text>
 
-    <rect x="274" y="214" width="190" height="54" rx="12" fill="#0f172a" stroke="#60a5fa" stroke-width="1.5"/>
-    <text x="369" y="247" fill="#e2e8f0">SQL analyst</text>
+    <text x="0" y="266" fill="#94a3b8" font-size="18">Ask a business question in plain English.</text>
+    <text x="0" y="292" fill="#94a3b8" font-size="18">Get an answer that shows its SQL and its sources.</text>
 
-    <rect x="504" y="214" width="210" height="54" rx="12" fill="#0f172a" stroke="#818cf8" stroke-width="1.5"/>
-    <text x="609" y="247" fill="#e2e8f0">Review researcher</text>
+    <!-- stat chips -->
+    <g font-size="13">
+      <rect x="0" y="330" width="244" height="64" rx="14" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="18" y="360" fill="#ffffff" font-size="24" font-weight="700">97.3% / 96.9%</text>
+      <text x="18" y="381" fill="#94a3b8">answer accuracy, dev / held-out</text>
 
-    <rect x="754" y="214" width="170" height="54" rx="12" fill="#0f172a" stroke="#a78bfa" stroke-width="1.5"/>
-    <text x="839" y="247" fill="#e2e8f0">Reviewer</text>
+      <rect x="258" y="330" width="208" height="64" rx="14" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="276" y="360" fill="#ffffff" font-size="24" font-weight="700">13.5% → 86.5%</text>
+      <text x="276" y="381" fill="#94a3b8">1 agent → 4 agents, local 7B</text>
+
+      <rect x="0" y="408" width="244" height="64" rx="14" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="18" y="438" fill="#ffffff" font-size="24" font-weight="700">LoRA 7B · vLLM</text>
+      <text x="18" y="459" fill="#94a3b8">56 min on one H100, about $4</text>
+
+      <rect x="258" y="408" width="208" height="64" rx="14" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="276" y="438" fill="#ffffff" font-size="24" font-weight="700">0.961</text>
+      <text x="276" y="459" fill="#94a3b8">recall@10, 1M reviews, int8</text>
+    </g>
   </g>
-  <g stroke="#64748b" stroke-width="2" marker-end="url(#arrow)">
-    <line x1="236" y1="241" x2="270" y2="241"/>
-    <line x1="466" y1="241" x2="500" y2="241"/>
-    <line x1="716" y1="241" x2="750" y2="241"/>
-  </g>
-  <g font-size="13" fill="#64748b" text-anchor="middle">
-    <text x="369" y="288">DuckDB · TPC-DS · join check</text>
-    <text x="609" y="288">Qdrant · BM25 + dense</text>
-    <text x="839" y="288">checks in code</text>
-  </g>
 
-  <!-- side panel: model -->
-  <rect x="968" y="198" width="248" height="86" rx="12" fill="#0f172a" stroke="#334155"/>
-  <text x="988" y="228" fill="#e2e8f0" font-size="16" font-weight="600">LoRA Qwen2.5-Coder-7B</text>
-  <text x="988" y="252" fill="#94a3b8" font-size="14">served with vLLM on Modal</text>
-  <text x="988" y="272" fill="#94a3b8" font-size="14">LangGraph · open models</text>
+  <!-- right: app window -->
+  <g transform="translate(600,58)">
+    <rect x="18" y="26" width="600" height="388" rx="20" fill="#6366f1" opacity="0.35" filter="url(#shadow)"/>
+    <rect x="0" y="0" width="616" height="404" rx="18" fill="url(#card)"/>
+    <rect x="0.75" y="0.75" width="614.5" height="402.5" rx="17.5" fill="none" stroke="url(#edge)" stroke-width="1.5"/>
 
-  <!-- measured results -->
-  <line x1="64" y1="318" x2="1216" y2="318" stroke="#1e293b" stroke-width="1.5"/>
-  <g>
-    <text x="64" y="358" fill="#f8fafc" font-size="28" font-weight="700">97.3% / 96.9%</text>
-    <text x="64" y="384" fill="#94a3b8" font-size="14">answer accuracy, dev / held-out</text>
+    <!-- title bar -->
+    <circle cx="26" cy="26" r="6" fill="#f87171"/>
+    <circle cx="46" cy="26" r="6" fill="#fbbf24"/>
+    <circle cx="66" cy="26" r="6" fill="#34d399"/>
+    <text x="308" y="31" fill="#64748b" font-size="13" text-anchor="middle">role: analyst</text>
+    <line x1="0" y1="50" x2="616" y2="50" stroke="#ffffff" stroke-opacity="0.07"/>
 
-    <text x="370" y="358" fill="#f8fafc" font-size="28" font-weight="700">13.5%</text>
-    <text x="370" y="384" fill="#94a3b8" font-size="14">single-agent baseline, dev</text>
+    <!-- user bubble -->
+    <rect x="150" y="70" width="440" height="46" rx="14" fill="#4f46e5"/>
+    <text x="172" y="99" fill="#eef2ff" font-size="15">Which Electronics class had the most returns in 2002?</text>
 
-    <text x="620" y="358" fill="#f8fafc" font-size="28" font-weight="700">0.961</text>
-    <text x="620" y="384" fill="#94a3b8" font-size="14">recall@10, 1M reviews, int8 (¼ memory)</text>
+    <!-- agent trail -->
+    <g font-size="12" font-weight="600">
+      <rect x="26" y="134" width="74" height="24" rx="12" fill="#22d3ee" fill-opacity="0.12" stroke="#22d3ee" stroke-opacity="0.5"/>
+      <text x="63" y="150" fill="#67e8f9" text-anchor="middle">Planner</text>
+      <text x="108" y="150" fill="#475569">›</text>
+      <rect x="120" y="134" width="96" height="24" rx="12" fill="#818cf8" fill-opacity="0.12" stroke="#818cf8" stroke-opacity="0.5"/>
+      <text x="168" y="150" fill="#a5b4fc" text-anchor="middle">SQL analyst</text>
+      <text x="224" y="150" fill="#475569">›</text>
+      <rect x="236" y="134" width="126" height="24" rx="12" fill="none" stroke="#475569" stroke-opacity="0.6" stroke-dasharray="3 3"/>
+      <text x="299" y="150" fill="#64748b" text-anchor="middle">Review researcher</text>
+      <text x="370" y="150" fill="#475569">›</text>
+      <rect x="382" y="134" width="84" height="24" rx="12" fill="#34d399" fill-opacity="0.12" stroke="#34d399" stroke-opacity="0.5"/>
+      <text x="424" y="150" fill="#6ee7b7" text-anchor="middle">Reviewer</text>
+    </g>
 
-    <text x="940" y="358" fill="#f8fafc" font-size="28" font-weight="700">56 min · 1 H100</text>
-    <text x="940" y="384" fill="#94a3b8" font-size="14">LoRA fine-tune, about $4</text>
+    <!-- answer -->
+    <text x="26" y="196" fill="#e2e8f0" font-size="16">The Electronics class with the most store return</text>
+    <text x="26" y="220" fill="#e2e8f0" font-size="16">records in 2002 was <tspan fill="#ffffff" font-weight="700">musical</tspan>, with <tspan fill="#ffffff" font-weight="700">58 returns</tspan>.</text>
+
+    <rect x="26" y="236" width="208" height="26" rx="13" fill="#10b981" fill-opacity="0.14" stroke="#34d399" stroke-opacity="0.55"/>
+    <circle cx="42" cy="249" r="6" fill="#34d399"/>
+    <path d="M39 249 l2.2 2.3 l4 -4.4" stroke="#052e1b" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="56" y="254" fill="#6ee7b7" font-size="12.5" font-weight="600">Checked against the result</text>
+
+    <!-- sql -->
+    <rect x="26" y="278" width="564" height="106" rx="12" fill="#020617" stroke="#ffffff" stroke-opacity="0.07"/>
+    <g font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="13">
+      <text x="44" y="304"><tspan fill="#c084fc">SELECT</tspan><tspan fill="#e2e8f0"> i_class, </tspan><tspan fill="#67e8f9">count</tspan><tspan fill="#e2e8f0">(*) </tspan><tspan fill="#c084fc">AS</tspan><tspan fill="#e2e8f0"> returns</tspan></text>
+      <text x="44" y="324"><tspan fill="#c084fc">FROM</tspan><tspan fill="#e2e8f0"> store_returns </tspan><tspan fill="#c084fc">JOIN</tspan><tspan fill="#e2e8f0"> date_dim </tspan><tspan fill="#c084fc">ON</tspan><tspan fill="#e2e8f0"> sr_returned_date_sk = d_date_sk</tspan></text>
+      <text x="44" y="344"><tspan fill="#c084fc">JOIN</tspan><tspan fill="#e2e8f0"> item </tspan><tspan fill="#c084fc">ON</tspan><tspan fill="#e2e8f0"> sr_item_sk = i_item_sk</tspan></text>
+      <text x="44" y="364"><tspan fill="#c084fc">WHERE</tspan><tspan fill="#e2e8f0"> d_year = </tspan><tspan fill="#fbbf24">2002</tspan><tspan fill="#e2e8f0"> </tspan><tspan fill="#c084fc">AND</tspan><tspan fill="#e2e8f0"> i_category = </tspan><tspan fill="#86efac">'Electronics'</tspan><tspan fill="#e2e8f0"> </tspan><tspan fill="#c084fc">GROUP BY</tspan><tspan fill="#e2e8f0"> 1 …</tspan></text>
+    </g>
   </g>
 </svg>
