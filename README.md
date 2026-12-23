@@ -382,4 +382,5 @@ the same answers.
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE). The data is not covered: TPC-DS is generated
+locally, Amazon Reviews 2023 and BIRD keep their own terms.
