@@ -1,3 +1,14 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Retail Analyst Agent: planner, SQL analyst, review researcher and reviewer, with measured results" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/ManiBAJPAI22/retail-analyst-agent/actions/workflows/ci.yml"><img src="https://github.com/ManiBAJPAI22/retail-analyst-agent/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
+  <a href="https://manibajpai22--retail-demo-web.us-east.modal.run"><img src="https://img.shields.io/badge/demo-live-8b5cf6" alt="Live demo"></a>
+</p>
+
 # Retail Analyst Agent
 
 A multi-agent analyst that answers business questions about a retail warehouse
@@ -6,7 +17,8 @@ with a source. Ask "Which Electronics class had the most store returns in
 2002, and what do reviewers complain about in it?" and the system plans the
 work, queries the warehouse, searches the reviews, checks its own answer
 against the evidence, and replies with the SQL it ran and the review IDs it
-cited. Everything runs on a local open model.
+cited. Everything runs on open models: a 4-bit 7B on a laptop, or the base
+and LoRA fine-tuned 7B served with vLLM.
 
 > Status: weeks 1 to 5 done (agents, fine-tuned SQL model on vLLM,
 > retrieval at scale, governance, evaluation in CI, public demo); one cell
