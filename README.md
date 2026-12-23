@@ -67,22 +67,52 @@ instead of downloading the full files (23 GB and 31 GB).
 
 ## Architecture
 
-```
-  Streamlit UI -> FastAPI -> memory (rewrite follow-ups)
-                                |
-                                v
-                             Planner --> SQL analyst --> DuckDB (read-only)
-                                |            (schema retrieval, join check, retries)
-                                +-------> Review researcher --> Qdrant (BM25 + dense)
-                                |
-                                v
-                          answer writer --> Reviewer --> answer with SQL and review IDs
-                                               (one rewrite if a check fails)
+```mermaid
+flowchart TD
+    U["Streamlit chat UI<br/>role picker"] --> API["FastAPI<br/>daily cap, one role per session"]
+    API --> C{"Answer cache<br/>one per role"}
+    C -- hit --> OUT
+    C -- miss --> M["Conversation memory<br/>rewrites follow-ups"]
+    M --> P["Planner<br/>JSON plan, checked in code"]
+
+    P -- "needs figures" --> S["SQL analyst<br/>schema retrieval, value linking"]
+    P -- "needs reviews only" --> RR
+    P -- "neither" --> A
+
+    S --> J{"Join check<br/>DuckDB parser"}
+    J -- "bad join, error or no rows<br/>(up to 3 retries)" --> S
+    J -- ok --> G["Governed DuckDB<br/>read-only, row access, masking"]
+    G --> AUD[("Audit log")]
+    G -- result --> R{"Reviews needed?"}
+
+    R -- yes --> RR["Review researcher<br/>hybrid search, plan's filters"]
+    RR --> Q[("Qdrant<br/>BM25 + dense, RRF")]
+    Q --> A
+    R -- no --> A["Answer writer<br/>sees query, result, reviews"]
+
+    A --> V{"Reviewer<br/>citations, numbers, labels,<br/>denials, periods"}
+    V -- "fails, first time" --> A
+    V -- "still contradicts result" --> F["Answer built from<br/>the result"]
+    V -- ok --> OUT["Answer + SQL + review IDs"]
+    F --> OUT
+
+    subgraph Models["Models (OpenAI-compatible client, disk cache)"]
+        direction LR
+        BASE["Base 7B on vLLM<br/>planner, writer, memory"]
+        LORA["LoRA 7B on vLLM<br/>SQL analyst"]
+        LOCAL["Ollama 7B<br/>local runs"]
+    end
+    P -.-> BASE
+    A -.-> BASE
+    M -.-> BASE
+    S -.-> LORA
 ```
 
 The agents are a LangGraph state graph; each step runs only when the plan
-needs it. Models are reached through an OpenAI-compatible client (Ollama
-locally, Groq for a hosted model) with an on-disk response cache.
+needs it. Every model is reached through one OpenAI-compatible client
+(Ollama locally, vLLM on Modal for the base and fine-tuned models, Groq for
+the large hosted model) with an on-disk response cache. The reviewer's
+checks are code, not a model, so they are exact and repeatable.
 
 ## Repository layout
 
@@ -146,7 +176,7 @@ analyst's exact prompt, BIRD is a fixed 150-question sample of mini-dev.
 
 | Model | Exec. accuracy, TPC-DS (69) | of which held-out (32) | Exec. accuracy, BIRD sample (150) | p50 / p95 latency, TPC-DS | Cost / 1,000 queries |
 |---|---|---|---|---|---|
-| Large hosted model (gpt-oss-120b, Groq) | 97.1% | 96.9% | in progress (free-tier quota) | 1.1 s / 1.9 s | $0.46 |
+| Large hosted model (gpt-oss-120b, Groq) | 97.1% | 96.9% | in progress (free-tier quota; rerun with a 4,096-token limit, see C26) | 1.1 s / 1.9 s | $0.46 |
 | Base 7B, 4-bit, laptop (Ollama) | 65.2% | 68.8% | 10.0% | 14.3 s / 39.2 s | no API cost |
 | Base 7B, vLLM on H100 | 68.1% | 71.9% | 8.0% | 1.0 s / 1.2 s | $0.19 |
 | **Fine-tuned 7B, vLLM on H100** | **75.4%** | **84.4%** | 2.0% | 1.0 s / 1.3 s | $0.22 |

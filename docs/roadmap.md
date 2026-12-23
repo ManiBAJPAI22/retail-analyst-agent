@@ -26,7 +26,7 @@ replaced by a free route, or dropped and noted.
 - [x] Training data: TPC-DS pairs checked by running them, rewordings, BIRD train
 - [x] LoRA training on a Modal H100 (1 epoch, about $4)
 - [x] vLLM serving of base and adapter behind an API key; base vs fine-tuned measured
-- [ ] Large hosted model row: `gpt-oss-120b` on Groq, both suites (free; TPC-DS done, BIRD 45 of 150, resuming daily)
+- [ ] Large hosted model row: `gpt-oss-120b` on Groq, both suites (free; TPC-DS done, BIRD restarted at a 4,096-token limit (C26), resuming daily)
 - [x] Finish rewording the last 214 TPC-DS questions (2,275 rewrites kept of 2,439; the trained adapter saw the earlier 2,076)
 - [x] Cost per 1,000 queries for every row, from measured tokens, latency and published prices
 - [x] SQL analyst uses the fine-tuned model through vLLM; end-to-end eval on both question sets (Modal, about $2)

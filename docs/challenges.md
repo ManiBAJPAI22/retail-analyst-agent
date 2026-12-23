@@ -371,3 +371,18 @@ Three checks on whether the setup, not the models, explains it:
 The current mini-dev release is 460 "challenging" questions of 500 over
 databases with cryptic columns; low scores there are expected, and the
 comparison between models on the same questions is what the table is for.
+
+### C26. A token limit that handicapped the reasoning model
+
+The text-to-SQL harness gave every model 1,024 tokens for its reply. That is
+plenty for the 7B models, which answer directly, but `gpt-oss-120b` reasons
+before it answers and its hidden reasoning counts against the same limit. Of
+its first 91 BIRD replies, 15 hit the limit: 9 came back empty (the whole
+budget spent on reasoning) and 6 stopped partway through the query, all
+scored as wrong. The harness now takes `--max-tokens` (recorded in each
+report), and the large model's BIRD run was restarted from the beginning at
+4,096 tokens so every question is scored under the same setting. The other
+rows keep 1,024: across their saved reports the longest vLLM reply was 658
+tokens, and each of the two local Ollama BIRD runs had one reply of 150 that
+reached the limit (a 7B that ran on, not reasoning). The large model's TPC-DS
+run is unaffected: its longest reply was 756 tokens.

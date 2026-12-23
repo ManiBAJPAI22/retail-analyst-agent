@@ -182,6 +182,9 @@ def main(
     limit: int = typer.Option(0, help="Only the first N questions (0: all)."),
     concurrency: int = typer.Option(1, help="Questions in flight at once (throughput runs)."),
     no_cache: bool = typer.Option(False, help="Always call the model (needed to time it)."),
+    max_tokens: int = typer.Option(
+        1024, help="Reply token limit. Reasoning models (gpt-oss) spend hidden reasoning "
+                   "tokens from it, so they need more than the 7B models' 1024."),
 ) -> None:
     url, key, model_name = endpoint(provider, base_url, model)
     llm = LLMClient(base_url=url, api_key=key, model=model_name,
@@ -204,12 +207,12 @@ def main(
         from concurrent.futures import ThreadPoolExecutor
 
         with ThreadPoolExecutor(max_workers=concurrency) as pool:
-            got = pool.map(lambda it: llm.chat(it["messages"], max_tokens=1024), items)
+            got = pool.map(lambda it: llm.chat(it["messages"], max_tokens=max_tokens), items)
             replies = {it["id"]: r for it, r in zip(items, got, strict=True)}
     wall_seconds = time.monotonic() - wall_started
     for i, item in enumerate(items, 1):
         try:
-            reply = replies.get(item["id"]) or llm.chat(item["messages"], max_tokens=1024)  # type: ignore[arg-type]
+            reply = replies.get(item["id"]) or llm.chat(item["messages"], max_tokens=max_tokens)  # type: ignore[arg-type]
         except QuotaExhausted as e:
             stopped = f"quota at {item['id']} ({i - 1} of {len(items)} done): {e}"
             break
@@ -244,7 +247,8 @@ def main(
         summary.update({"concurrency": concurrency, "wall_seconds_all": round(wall_seconds, 2),
                         "seconds_per_query": round(wall_seconds / len(rows), 4)})
     meta = {"suite": suite, "model": model_name, "label": label or model_name, "base_url": url,
-            "commit": commit, "run_at": datetime.now(tz=UTC).isoformat(), "items": len(items)}
+            "commit": commit, "max_tokens": max_tokens,
+            "run_at": datetime.now(tz=UTC).isoformat(), "items": len(items)}
     OUT.mkdir(parents=True, exist_ok=True)
     slug = (label or model_name).replace("/", "_").replace(":", "-")
     stamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
